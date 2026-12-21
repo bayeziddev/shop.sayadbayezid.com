@@ -105,11 +105,18 @@ export function ordersView(root) {
       { label: 'মোট', render: (o) => taka(o.total) },
       { label: 'পেমেন্ট', render: (o) => `${payPill(o.payment_status)}<br><span class="muted small">${METHOD[o.payment_method] || esc(o.payment_method)}</span>` },
       { label: 'প্রজেক্ট', render: (o) => (o.kind === 'course' ? (o.payment_status === 'paid' && o.project_status !== 'cancelled' ? statusPill('কোর্স চালু', 'ok') : o.project_status === 'cancelled' ? projPill('cancelled') : statusPill('পেমেন্টের অপেক্ষায়', 'warn')) : projPill(o.project_status)) },
-      { label: 'উৎস', render: (o) => `<span class="small">${esc(o.utm_source || 'সরাসরি')}${o.utm_campaign ? ' / ' + esc(o.utm_campaign) : ''}</span>` },
+      { label: 'উৎস', render: (o) => sourceBadge(o.source, o.utm_source) },
       { label: 'তারিখ', render: (o) => `<span class="small">${fmtDate(o.created_at)}</span>` },
     ],
     onOpen: (o, reload) => openOrder(o.id, reload),
   });
+}
+
+/** Where an order came from, as a coloured badge (Facebook ad, Google, landing page, referral, direct). */
+const SOURCE_ICON = { facebook: '📣', google: '🔎', landing: '🧭', referral: '🤝', campaign: '🏷️', direct: '🌐' };
+function sourceBadge(src, fallback) {
+  if (!src) return `<span class="small">${esc(fallback || 'সরাসরি')}</span>`;
+  return `<span class="src-badge src-${esc(src.key)}" title="${esc(src.detail || src.label)}"><span aria-hidden="true">${SOURCE_ICON[src.key] || '•'}</span>${esc(src.label)}</span>${src.detail ? `<br><span class="muted small">${esc(src.detail)}</span>` : ''}`;
 }
 
 export async function openOrder(id, reload) {
@@ -139,10 +146,11 @@ export async function openOrder(id, reload) {
           <div class="grid g2"><label>প্রাপ্ত টাকা<input type="number" data-paid-amount value="${o.total}" min="0"></label><label class="chk" style="align-self:end"><input type="checkbox" data-paid-confirm> আমি স্টেটমেন্টে টাকা জমা দেখেছি</label></div>
           <div style="display:flex;gap:.4rem;margin-top:.5rem"><button class="btn primary sm" data-verify>পেমেন্ট নিশ্চিত করুন</button>${o.payment_status === 'pending_verification' ? '<button class="btn danger sm" data-reject>প্রত্যাখ্যান</button>' : ''}</div>` : ''}</div>` : ''}
       <div class="grid g2">
-        <div class="card"><h3>ক্লায়েন্ট</h3><dl class="kv"><dt>নাম</dt><dd>${esc(o.customer_name)}</dd><dt>ফোন</dt><dd><a href="tel:+${esc(o.customer_phone)}">${esc(o.customer_phone)}</a></dd><dt>ইমেইল</dt><dd>${esc(o.customer_email || '—')}</dd><dt>ব্যবসা</dt><dd>${esc(o.business_name || '—')}</dd><dt>উৎস</dt><dd class="small">${esc([o.utm_source, o.utm_medium, o.utm_campaign, o.utm_content].filter(Boolean).join(' / ') || 'সরাসরি')}</dd></dl></div>
+        <div class="card"><h3>ক্লায়েন্ট</h3><dl class="kv"><dt>নাম</dt><dd>${esc(o.customer_name)}</dd><dt>ফোন</dt><dd><a href="tel:+${esc(o.customer_phone)}">${esc(o.customer_phone)}</a></dd><dt>ইমেইল</dt><dd>${esc(o.customer_email || '—')}</dd><dt>ব্যবসা</dt><dd>${esc(o.business_name || '—')}</dd><dt>উৎস</dt><dd>${sourceBadge(o.source)}${[o.utm_source, o.utm_medium].filter(Boolean).length ? `<br><span class="muted small">${esc([o.utm_source, o.utm_medium, o.utm_campaign, o.utm_content].filter(Boolean).join(' / '))}</span>` : ''}</dd></dl></div>
         <div class="card"><h3>মূল্য</h3><dl class="kv">${d.items.map((i) => `<dt>${esc(i.package_name)}</dt><dd>${taka(i.total)}${i.addons.length ? `<br><span class="small muted">${i.addons.map((a) => esc(a.name) + (a.quantity > 1 ? ' × ' + bn(a.quantity) : '')).join(', ')}</span>` : ''}</dd>`).join('')}
           ${o.offer_discount ? `<dt>অফার ছাড়</dt><dd>−${taka(o.offer_discount)}</dd>` : ''}${o.coupon_discount ? `<dt>কুপন ${esc(o.coupon_code)}</dt><dd>−${taka(o.coupon_discount)}</dd>` : ''}<dt>সর্বমোট</dt><dd><b>${taka(o.total)}</b></dd>${o.paid_at ? `<dt>পরিশোধ</dt><dd>${fmtDate(o.paid_at)}</dd>` : ''}</dl></div>
       </div>
+      ${o.site_info?.length ? `<div class="card info-card"><div class="card-head"><h3>🧾 চেকআউটে দেওয়া ওয়েবসাইটের তথ্য</h3><button class="btn sm" data-copy-site>কপি করুন</button></div><dl class="kv">${o.site_info.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>` : ''}
       ${isCourse ? '' : `<div class="card"><h3>ক্লায়েন্টের প্রজেক্ট তথ্য</h3>${d.requirementsSubmitted ? `<p class="small muted">জমা: ${fmtDate(d.requirementsSubmitted.submitted_at)}</p>${can('requirements.read') ? '<button class="btn sm" data-req>তথ্য দেখুন (অডিট লগে রেকর্ড হবে)</button><div data-req-box></div>' : '<p class="muted">দেখার অনুমতি নেই</p>'}` : '<p class="muted">এখনো জমা দেননি।</p>'}
         <h3 style="margin-top:.8rem">ক্লায়েন্টের ফাইল</h3><ul>${d.files.filter((f) => f.kind === 'requirement_asset').map((f) => `<li><a href="/api/admin/orders/${id}/files/${f.id}">${esc(f.filename)}</a></li>`).join('') || '<li class="muted">নেই</li>'}</ul></div>
       ${can('orders.write') ? `<div class="card"><h3>প্রিভিউ ও ডেলিভারি</h3>
@@ -167,6 +175,10 @@ export async function openOrder(id, reload) {
       if (e.target.closest('[data-verify]')) {
         await api(`/orders/${id}/verify-payment`, { method: 'POST', body: { amount: Number($('[data-paid-amount]', so.body).value), confirm: $('[data-paid-confirm]', so.body).checked } });
         toast('পেমেন্ট নিশ্চিত হয়েছে'); await render(); reload?.();
+      }
+      if (e.target.closest('[data-copy-site]')) {
+        const text = [...$$('.info-card dt', so.body)].map((dt) => `${dt.textContent}: ${dt.nextElementSibling.textContent}`).join('\n');
+        await navigator.clipboard.writeText(text); toast('তথ্য কপি হয়েছে');
       }
       if (e.target.closest('[data-reject]') && (await confirmDialog('এই পেমেন্ট প্রত্যাখ্যান করবেন?', 'প্রত্যাখ্যান'))) { await api(`/orders/${id}/reject-payment`, { method: 'POST', body: {} }); await render(); }
       if (e.target.closest('[data-req]')) {
@@ -640,76 +652,160 @@ const BLOCKS = {
   video: { label: 'ভিডিও', fields: [['src', 'ভিডিও', 'video'], ['caption', 'ক্যাপশন']] },
 };
 
+/** Latin slug from a page name; a Bangla-only name gets a dated slug so the link always works. */
+function slugify(t) {
+  const s = String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
+  if (s.length >= 3) return s;
+  const d = new Date();
+  return `offer-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}${s ? '-' + s : ''}`;
+}
+
+/** A ready page: hero → offer → features → packages → reviews → FAQ → form. Filled with editable sample text. */
+const LP_TEMPLATE = () => [
+  { type: 'hero', heading: 'আপনার ব্যবসার জন্য রেডি ই-কমার্স ওয়েবসাইট', subheading: 'ইনবক্সে নয়, নিজের ওয়েবসাইটে অর্ডার নিন — মোবাইল থেকেই সব চালান।', ctaLabel: 'এখনই অর্ডার করুন', ctaHref: '' },
+  { type: 'offer', title: 'সীমিত সময়ের অফার', text: 'আজ অর্ডার করলে বিশেষ ছাড়', endsAt: new Date(Date.now() + 3 * 86400000).toISOString(), couponCode: '' },
+  { type: 'features', title: 'যা যা পাচ্ছেন', items: ['মোবাইল-ফ্রেন্ডলি ডিজাইন', 'বিকাশ / নগদ / কার্ড পেমেন্ট', 'অর্ডার ম্যানেজমেন্ট ড্যাশবোর্ড', 'ফেসবুক পিক্সেল ও কনভার্সন ট্র্যাকিং'] },
+  { type: 'packages', title: 'প্যাকেজ বেছে নিন', categorySlug: '', packageSlugs: [] },
+  { type: 'testimonials', title: 'ক্লায়েন্টরা যা বলছেন' },
+  { type: 'faq', title: 'প্রশ্নোত্তর', items: [{ q: 'কত দিনে সাইট পাব?', a: 'পেমেন্ট ও তথ্য পাওয়ার পর প্যাকেজ অনুযায়ী নির্দিষ্ট কর্মদিবসে।' }] },
+  { type: 'lead_form', title: 'আগ্রহী? নাম ও নম্বর দিন — আমরা যোগাযোগ করব' },
+];
+
 export async function landingEditor(root, id) {
   const isNew = id === 'new';
-  const lp = isNew ? { status: 'draft', blocks: '[]', title: '', slug: '' } : await api(`/landing-pages/${id}`);
+  const lp = isNew ? { status: 'draft', blocks: '[]', title: '', slug: '', utm_source: 'facebook', utm_medium: 'paid_social', utm_campaign: '' } : await api(`/landing-pages/${id}`);
   let blocks = JSON.parse(lp.blocks || '[]');
-  const meta = [
-    { name: 'title', label: 'পেজের নাম', required: true }, { name: 'slug', label: 'স্লাগ', required: true, pattern: '[a-z0-9]+(-[a-z0-9]+)*', hint: '/lp/স্লাগ' },
-    { name: 'seo_title', label: 'এসইও শিরোনাম' }, { name: 'seo_description', label: 'এসইও বিবরণ', type: 'textarea', rows: 2 },
-    { name: 'utm_source', label: 'ইউটিএম সোর্স', placeholder: 'facebook' }, { name: 'utm_medium', label: 'ইউটিএম মিডিয়াম', placeholder: 'paid_social' }, { name: 'utm_campaign', label: 'ইউটিএম ক্যাম্পেইন' },
+  // The slug follows the page name until someone edits it by hand.
+  let slugTouched = !isNew && !!lp.slug;
+  // Link choices for buttons and package blocks (loaded once; the editor still works if a list fails).
+  const [pk, cats, st] = await Promise.all([
+    api('/packages?per=200').catch(() => ({ items: [] })),
+    api('/categories?per=200').catch(() => ({ items: [] })),
+    api('/settings').catch(() => null),
+  ]);
+  const packages = (pk.items || []).filter((p) => p.status !== 'archived');
+  const s = st?.settings || {};
+  const wa = s.whatsapp_link || (s.whatsapp_number ? `https://wa.me/${String(s.whatsapp_number).replace(/\D/g, '')}` : '');
+  const LINKS = [
+    ['', 'এই পেজের লিড ফর্মে (ডিফল্ট)'],
+    ['/checkout', 'চেকআউট / কার্ট'],
+    ['/packages', 'সব রেডি ওয়েবসাইট'],
+    ...(wa ? [[wa, 'হোয়াটসঅ্যাপ']] : []),
+    ...packages.map((p) => [`/package/${p.slug}`, `প্যাকেজ: ${p.name}`]),
   ];
+  const meta = [
+    { name: 'title', label: 'পেজের নাম', required: true, placeholder: 'যেমন: Winter Offer — E-commerce' },
+    { name: 'slug', label: 'লিংক (স্লাগ)', required: true, pattern: '[a-z0-9]+(-[a-z0-9]+)*', hint: 'নাম লিখলেই নিজে থেকে তৈরি হয়' },
+    { name: 'utm_campaign', label: 'ক্যাম্পেইনের নাম', hint: 'রিপোর্টে এই নামে দেখাবে' },
+    { name: 'utm_source', label: 'উৎস', placeholder: 'facebook' }, { name: 'utm_medium', label: 'মাধ্যম', placeholder: 'paid_social' },
+    { name: 'seo_title', label: 'এসইও শিরোনাম', hint: 'খালি থাকলে পেজের নাম' }, { name: 'seo_description', label: 'এসইও বিবরণ', type: 'textarea', rows: 2 },
+  ];
+  const adLink = () => `${location.origin}/lp/${lp.slug || 'স্লাগ'}?utm_source=${encodeURIComponent(lp.utm_source || 'facebook')}&utm_medium=${encodeURIComponent(lp.utm_medium || 'paid_social')}&utm_campaign=${encodeURIComponent(lp.utm_campaign || lp.slug || '')}&utm_content={{ad.name}}`;
+  const linkPicker = (k, v) => {
+    const known = LINKS.some(([href]) => href === (v || ''));
+    return `<label>বোতাম চাপলে কোথায় যাবে<select data-link-for="${k}">${LINKS.map(([href, l]) => `<option value="${esc(href)}" ${href === (v || '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}<option value="__custom" ${known ? '' : 'selected'}>অন্য লিংক…</option></select></label>
+      <input data-k="${k}" value="${esc(v || '')}" placeholder="https://… অথবা /package/…" ${known ? 'hidden' : ''}>`;
+  };
   const blockHtml = (b, i) => {
     const def = BLOCKS[b.type];
-    return `<div class="block-item" data-i="${i}"><header><b>${esc(def?.label || b.type)}</b><span><button type="button" class="btn sm" data-up>↑</button> <button type="button" class="btn sm" data-down>↓</button> <button type="button" class="btn sm danger" data-rm>✕</button></span></header>
-      ${def.fields.map(([k, label, t]) => {
+    return `<div class="block-item" data-i="${i}"><header><span class="block-n">${bn(i + 1)}</span><b>${esc(def?.label || b.type)}</b><span class="block-tools"><button type="button" class="btn sm icon" data-up title="উপরে" aria-label="উপরে">↑</button><button type="button" class="btn sm icon" data-down title="নিচে" aria-label="নিচে">↓</button><button type="button" class="btn sm icon danger" data-rm title="মুছুন" aria-label="মুছুন">✕</button></span></header>
+      <div class="block-body">${def.fields.map(([k, label, t]) => {
         const v = b[k];
+        if (k === 'ctaHref') return linkPicker(k, v);
+        if (k === 'categorySlug') return `<label>${esc(label)}<select data-k="${k}"><option value="">সব ক্যাটাগরি</option>${(cats.items || []).map((c) => `<option value="${esc(c.slug)}" ${c.slug === v ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>`;
+        if (k === 'packageSlugs') return `<fieldset class="pick-list"><legend>${esc('কোন প্যাকেজ দেখাবে (কিছু না বাছলে সব)')}</legend><textarea hidden data-k="${k}" data-t="list">${esc((v || []).join('\n'))}</textarea>${packages.map((p) => `<label class="chk"><input type="checkbox" data-pick="${esc(p.slug)}" ${(v || []).includes(p.slug) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('') || '<p class="muted small">কোনো প্যাকেজ নেই</p>'}</fieldset>`;
         if (t === 'textarea') return `<label>${esc(label)}<textarea data-k="${k}" rows="3">${esc(v || '')}</textarea></label>`;
         if (t === 'list') return `<label>${esc(label)}<textarea data-k="${k}" data-t="list" rows="4">${esc((v || []).join('\n'))}</textarea></label>`;
         if (t === 'qa') return `<label>${esc(label)}<textarea data-k="${k}" data-t="qa" rows="4">${esc((v || []).map((x) => `${x.q} | ${x.a}`).join('\n'))}</textarea></label>`;
         if (t === 'datetime') return `<label>${esc(label)}<input type="datetime-local" data-k="${k}" data-t="datetime" value="${toLocalInput(v)}"></label>`;
         if (t === 'image' || t === 'video') return `<label>${esc(label)}<input data-k="${k}" value="${esc(v || '')}" placeholder="আপলোড করুন বা লিংক দিন"></label><label class="btn sm" style="width:max-content">আপলোড<input type="file" hidden accept="${t === 'video' ? 'video/mp4,video/webm' : 'image/*'}" data-up-k="${k}"></label>`;
         return `<label>${esc(label)}<input data-k="${k}" value="${esc(v || '')}"></label>`;
-      }).join('')}</div>`;
+      }).join('')}</div></div>`;
   };
   const readBlocks = () => $$('.block-item', root).map((el) => {
     const b = { type: blocks[Number(el.dataset.i)].type };
     $$('[data-k]', el).forEach((inp) => {
       const t = inp.dataset.t;
-      if (t === 'list') b[inp.dataset.k] = inp.value.split('\n').map((s) => s.trim()).filter(Boolean);
+      if (t === 'list') b[inp.dataset.k] = inp.value.split('\n').map((x) => x.trim()).filter(Boolean);
       else if (t === 'qa') b[inp.dataset.k] = inp.value.split('\n').map((l) => l.split('|')).filter((p) => p.length >= 2).map(([q, ...a]) => ({ q: q.trim(), a: a.join('|').trim() }));
       else if (t === 'datetime') b[inp.dataset.k] = fromLocalInput(inp.value);
       else b[inp.dataset.k] = inp.value.trim();
     });
     return b;
   });
+  const keep = () => { blocks = readBlocks(); Object.assign(lp, readForm($('[data-meta]', root), meta)); };
   const draw = () => {
+    const st2 = { draft: ['খসড়া', 'warn'], published: ['প্রকাশিত', 'ok'], retired: ['অবসরপ্রাপ্ত', 'bad'] }[lp.status] || ['খসড়া', 'warn'];
     root.innerHTML = `
-      <div class="page-head"><h1>${isNew ? 'নতুন ল্যান্ডিং পেজ' : esc(lp.title)}</h1><div class="actions"><a class="btn" href="#/landing-pages">← সব পেজ</a>
-        ${!isNew && lp.status === 'published' ? `<a class="btn" href="/lp/${esc(lp.slug)}?utm_source=${encodeURIComponent(lp.utm_source || '')}&utm_medium=${encodeURIComponent(lp.utm_medium || '')}&utm_campaign=${encodeURIComponent(lp.utm_campaign || '')}" target="_blank" rel="noopener">লাইভ দেখুন</a>` : ''}</div></div>
-      <p>অবস্থা: ${statusPill({ draft: 'খসড়া', published: 'প্রকাশিত', retired: 'অবসরপ্রাপ্ত' }[lp.status], lp.status === 'published' ? 'ok' : lp.status === 'retired' ? 'bad' : 'warn')}
-      ${!isNew ? `<span class="small muted"> · বিজ্ঞাপনের লিংক: ${esc(location.origin)}/lp/${esc(lp.slug)}?utm_source=${esc(lp.utm_source || 'facebook')}&utm_campaign=${esc(lp.utm_campaign || '')}&utm_content={{ad.name}}</span>` : ''}</p>
-      <div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start">
-        <form class="card grid" data-meta>${meta.map((f) => fieldHtml(f, lp[f.name])).join('')}</form>
-        <div class="card grid"><h2>ব্লক</h2><div class="grid" data-blocks>${blocks.map(blockHtml).join('') || '<p class="muted">নিচ থেকে ব্লক যোগ করুন</p>'}</div>
-          <div style="display:flex;gap:.4rem;flex-wrap:wrap"><select data-add-type>${Object.entries(BLOCKS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select><button class="btn" type="button" data-add>+ ব্লক যোগ করুন</button></div></div>
+      <div class="page-head"><div><a class="back" href="#/landing-pages">← সব ল্যান্ডিং পেজ</a><h1>${isNew ? 'নতুন ল্যান্ডিং পেজ' : esc(lp.title)} ${statusPill(st2[0], st2[1])}</h1><p class="sub">নাম দিন → ব্লক সাজান → প্রকাশ করুন → বিজ্ঞাপনে লিংক বসান। অর্ডার ও লিড নিজে থেকেই এই পেজের নামে রিপোর্টে আসবে।</p></div>
+        <div class="actions">${!isNew && lp.status === 'published' ? `<a class="btn" href="/lp/${esc(lp.slug)}" target="_blank" rel="noopener">লাইভ দেখুন ↗</a>` : ''}</div></div>
+      <div class="lp-editor">
+        <aside class="lp-side">
+          <form class="card grid" data-meta><h2>পেজের তথ্য</h2>${meta.slice(0, 3).map((f) => fieldHtml(f, lp[f.name])).join('')}
+            <details class="more"><summary>উৎস ও এসইও (ঐচ্ছিক)</summary><div class="grid">${meta.slice(3).map((f) => fieldHtml(f, lp[f.name])).join('')}</div></details></form>
+          <div class="card ad-link"><h2>বিজ্ঞাপনের লিংক</h2><p class="small muted">ফেসবুক অ্যাডের “Website URL”-এ এটি বসান। {{ad.name}} ফেসবুক নিজে বসিয়ে দেবে — কোন বিজ্ঞাপন থেকে অর্ডার এল তা অর্ডারে দেখা যাবে।</p>
+            <div class="copy-row"><input readonly data-ad-link value="${esc(adLink())}"><button type="button" class="btn primary" data-copy-ad>কপি</button></div>
+            ${lp.status !== 'published' ? '<p class="small" style="color:var(--warn)">প্রকাশ করার পরেই লিংকটি কাজ করবে।</p>' : ''}</div>
+        </aside>
+        <section class="card lp-blocks"><div class="card-head"><h2>পেজের অংশ (ব্লক)</h2><span class="muted small">${bn(blocks.length)}টি ব্লক</span></div>
+          ${blocks.length ? '' : `<div class="empty-start"><p><b>খালি পেজ।</b> এক চাপে পুরো পেজ সাজিয়ে নিন, তারপর শুধু লেখা বদলান।</p><button type="button" class="btn primary" data-template>✨ রেডি টেমপ্লেট দিয়ে শুরু করুন</button></div>`}
+          <div class="grid" data-blocks>${blocks.map(blockHtml).join('')}</div>
+          <div class="add-blocks"><p class="small muted">নতুন অংশ যোগ করুন:</p><div class="chip-grid">${Object.entries(BLOCKS).map(([k, v]) => `<button type="button" class="chip-btn" data-add="${k}">+ ${esc(v.label)}</button>`).join('')}</div></div>
+        </section>
       </div>
-      ${can('marketing.write') ? `<div style="display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap"><button class="btn primary" data-save="">সংরক্ষণ</button>
-        ${lp.status !== 'published' ? '<button class="btn" data-save="published">সংরক্ষণ ও প্রকাশ</button>' : ''}${lp.status === 'published' ? '<button class="btn danger" data-save="retired">অবসরে পাঠান</button>' : ''}${lp.status === 'retired' ? '<button class="btn" data-save="published">আবার প্রকাশ করুন</button>' : ''}</div>` : ''}`;
+      ${can('marketing.write') ? `<div class="save-bar"><span class="muted small">${isNew ? 'এখনো সংরক্ষণ হয়নি' : 'পরিবর্তন করলে সংরক্ষণ চাপুন'}</span><div class="actions"><button class="btn" data-save="">সংরক্ষণ</button>
+        ${lp.status !== 'published' ? '<button class="btn primary" data-save="published">সংরক্ষণ ও প্রকাশ</button>' : ''}${lp.status === 'published' ? '<button class="btn danger" data-save="retired">অবসরে পাঠান</button>' : ''}${lp.status === 'retired' ? '<button class="btn primary" data-save="published">আবার প্রকাশ করুন</button>' : ''}</div></div>` : ''}`;
   };
   draw();
+  root.addEventListener('input', (e) => {
+    const f = e.target;
+    if (f.name === 'slug') slugTouched = true;
+    if (f.name === 'title' && !slugTouched) { const sl = $('[name="slug"]', root); sl.value = slugify(f.value); lp.slug = sl.value; }
+    if (['title', 'slug', 'utm_source', 'utm_medium', 'utm_campaign'].includes(f.name)) {
+      Object.assign(lp, readForm($('[data-meta]', root), meta));
+      const out = $('[data-ad-link]', root); if (out) out.value = adLink();
+    }
+  });
   root.addEventListener('click', async (e) => {
     const item = e.target.closest('.block-item');
     if (item && e.target.closest('[data-up],[data-down],[data-rm]')) {
-      blocks = readBlocks();
+      keep();
       const i = Number(item.dataset.i);
-      if (e.target.closest('[data-rm]')) blocks.splice(i, 1);
+      if (e.target.closest('[data-rm]')) { if (!(await confirmDialog('এই ব্লকটি মুছবেন?', 'মুছুন'))) return; blocks.splice(i, 1); }
       else { const j = i + (e.target.closest('[data-up]') ? -1 : 1); if (j >= 0 && j < blocks.length) [blocks[i], blocks[j]] = [blocks[j], blocks[i]]; }
-      const metaVals = readForm($('[data-meta]', root), meta); Object.assign(lp, metaVals); draw();
+      draw();
     }
-    if (e.target.closest('[data-add]')) { blocks = readBlocks(); blocks.push({ type: $('[data-add-type]', root).value }); Object.assign(lp, readForm($('[data-meta]', root), meta)); draw(); }
+    const add = e.target.closest('[data-add]');
+    if (add) { keep(); blocks.push({ type: add.dataset.add }); draw(); $$('.block-item', root).at(-1)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    if (e.target.closest('[data-template]')) { keep(); blocks = LP_TEMPLATE(); if (!lp.utm_campaign && lp.slug) lp.utm_campaign = lp.slug; draw(); toast('টেমপ্লেট বসেছে — এখন লেখাগুলো নিজের মতো বদলান'); }
+    if (e.target.closest('[data-copy-ad]')) { const v = $('[data-ad-link]', root).value; try { await navigator.clipboard.writeText(v); toast('বিজ্ঞাপনের লিংক কপি হয়েছে'); } catch { $('[data-ad-link]', root).select(); } }
     const sv = e.target.closest('[data-save]');
     if (sv) {
       const form = $('[data-meta]', root);
+      if (!form.slug.value && form.title.value) form.slug.value = slugify(form.title.value);
       if (!form.reportValidity()) return;
-      const body = { ...readForm(form, meta), blocks: readBlocks(), ...(sv.dataset.save ? { status: sv.dataset.save } : {}) };
+      const m = readForm(form, meta);
+      if (!m.utm_campaign) m.utm_campaign = m.slug;
+      const body = { ...m, blocks: readBlocks(), ...(sv.dataset.save ? { status: sv.dataset.save } : {}) };
       try {
-        if (isNew) { const r = await api('/landing-pages', { method: 'POST', body }); toast('তৈরি হয়েছে'); location.hash = `#/landing-pages/${r.id}`; }
+        if (isNew) { const r = await api('/landing-pages', { method: 'POST', body }); toast(sv.dataset.save === 'published' ? 'তৈরি ও প্রকাশ হয়েছে' : 'তৈরি হয়েছে'); location.hash = `#/landing-pages/${r.id}`; }
         else { const r = await api(`/landing-pages/${id}`, { method: 'PUT', body }); Object.assign(lp, r); blocks = JSON.parse(r.blocks); toast('সংরক্ষিত হয়েছে'); draw(); }
       } catch (err) { setFieldError(form, err.code, err.message); toast(err.message, true); }
     }
   });
   root.addEventListener('change', async (e) => {
+    const pick = e.target.closest('[data-link-for]');
+    if (pick) {
+      const inp = pick.closest('.block-body').querySelector(`[data-k="${pick.dataset.linkFor}"]`);
+      if (pick.value === '__custom') { inp.hidden = false; inp.focus(); } else { inp.value = pick.value; inp.hidden = true; }
+      return;
+    }
+    const chk = e.target.closest('[data-pick]');
+    if (chk) {
+      const box = chk.closest('.pick-list');
+      $('[data-t="list"]', box).value = $$('[data-pick]:checked', box).map((x) => x.dataset.pick).join('\n');
+      return;
+    }
     const inp = e.target.closest('[data-up-k]');
     if (!inp) return;
     const fd = new FormData(); fd.append('file', inp.files[0]);
@@ -827,7 +923,7 @@ export async function settingsView(root) {
     ['ট্র্যাকিং', [['meta_pixel_id', 'মেটা পিক্সেল আইডি'], ['ga4_id', 'জিএ৪ মেজারমেন্ট আইডি'], ['gtm_id', 'গুগল ট্যাগ ম্যানেজার আইডি'], ['ga4_via_gtm', 'জিএ৪ জিটিএম-এর ভেতর থেকে চলে (তাহলে সাইট আলাদা করে জিএ৪ লোড করবে না — দুবার গোনা বন্ধ)', 'bool'], ['clarity_id', 'মাইক্রোসফট ক্ল্যারিটি আইডি'], ['meta_test_event_code', 'মেটা টেস্ট ইভেন্ট কোড (শুধু পরীক্ষার সময় — শেষে মুছে দিন)']]],
     ['যোগাযোগের তথ্য (ফুটার ও যোগাযোগ পেজে দেখায়)', [['whatsapp_number', 'হোয়াটসঅ্যাপ নম্বর (লিড বক্সের পর এই নম্বরে মেসেজ খুলবে)'], ['whatsapp_link', 'হোয়াটসঅ্যাপ শর্ট লিংক (wa.me/message/…)'], ['support_email', 'সাপোর্ট ইমেইল'], ['facebook_page', 'ফেসবুক পেজ ইউজারনেম'], ['map_url', 'গুগল ম্যাপ লিংক']]],
     ['লিড বক্স (প্রথম ভিজিটে ধাপে ধাপে প্রশ্ন)', [['lead_box_enabled', 'লিড বক্স চালু', 'bool'], ['lead_box_delay', 'কত সেকেন্ড পর নিজে থেকে খুলবে', 'number'], ['lead_box_title', 'প্রথম প্রশ্ন'], ['lead_box_auto_whatsapp', 'ফোনে সাবমিটের পর সরাসরি হোয়াটসঅ্যাপ খুলবে', 'bool'], ['booking_url', 'কল বুকিং লিংক (ঐচ্ছিক — Calendly / Google Calendar)']]],
-    ['নতুন লিডের সাথে সাথে নোটিফিকেশন', [['lead_alert_emails', 'যে ইমেইলে লিড যাবে (কমা দিয়ে একাধিক)']]],
+    ['নতুন লিড ও অর্ডারের সাথে সাথে ইমেইল', [['lead_alert_emails', 'যে ইমেইলে নতুন লিড, অর্ডার ও পেমেন্টের খবর যাবে (কমা দিয়ে একাধিক)']]],
     ['প্রতিটি সাইটে যা থাকছে (সব প্যাকেজ পেজে দেখায়)', [['common_features', 'প্রতি লাইনে একটি পয়েন্ট', 'textarea']]],
     ['হোমপেজ — ক্লায়েন্টের সমস্যা ও সমাধান', [['home_problems', 'প্রতি লাইনে: সমস্যা | সমাধান (হোমপেজে “এই ঝামেলাগুলো কি হচ্ছে?” অংশে দেখায়)', 'textarea']]],
     ['কেন আমরা সেরা', [['why_us', 'প্রতি লাইনে একটি পয়েন্ট — শিরোনাম | বিবরণ (হোমপেজ ও প্রতিটি প্যাকেজ পেজে দেখায়)', 'textarea']]],

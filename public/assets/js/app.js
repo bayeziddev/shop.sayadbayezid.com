@@ -58,6 +58,24 @@ document.addEventListener('click', async (e) => {
   try { await navigator.clipboard.writeText(b.dataset.copy); toast(`কুপন কোড ${b.dataset.copy} কপি হয়েছে — চেকআউটে ব্যবহার করুন`); } catch { toast(b.dataset.copy); }
 });
 
+/* WhatsApp hand-off through a wa.me/message short link: such links cannot carry text, so the summary is copied
+   first and the visitor pastes it. (A phone-number link already opens with the text typed.) */
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-wa-copy]');
+  if (!a || !a.dataset.waCopy) return;
+  const text = a.dataset.waCopy;
+  const done = () => toast('মেসেজ কপি হয়েছে — হোয়াটসঅ্যাপে লেখার জায়গায় চেপে ধরে “Paste” করে পাঠান');
+  try { navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text) && done()); } catch { if (fallbackCopy(text)) done(); }
+});
+function fallbackCopy(text) {
+  const t = Object.assign(document.createElement('textarea'), { value: text });
+  t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+  document.body.appendChild(t); t.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch { /* ignore */ }
+  t.remove();
+  return ok;
+}
+
 /* Hero showcase rotator */
 const rot = $('[data-rotator]');
 if (rot) {

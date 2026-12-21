@@ -10,7 +10,7 @@ import { readAttribution } from '../lib/attribution';
 import { sendMetaEvent, type MetaEventName } from '../lib/meta-capi';
 import { notifyAdmins } from '../lib/audit';
 import { alertNewLead } from '../lib/notify';
-import { whatsappLink, messengerLink, phoneInText, nameInText, plainChatText } from '../lib/contact-links';
+import { waHandoff, whatsappLink, messengerLink, phoneInText, nameInText, plainChatText } from '../lib/contact-links';
 import { generateWithFallback, getAIConfig } from '../lib/ai-providers';
 import { isOfferLive } from '../../../shared/pricing';
 
@@ -103,11 +103,25 @@ publicApi.post('/api/leads', async (c) => {
     }),
   ]).then((rs) => rs.forEach((x) => x.status === 'rejected' && console.error(x.reason))));
 
-  // Hand-off: open WhatsApp with everything the visitor told us, so the conversation starts warm.
-  const waNumber = s.whatsapp_number || (await c.env.DB.prepare('SELECT whatsapp_number FROM chat_settings WHERE id = 1').first<{ whatsapp_number: string }>())?.whatsapp_number || '';
-  const waText = [`আসসালামু আলাইকুম, আমি ${name}।`, ...answerPairs.map(([k, v]) => `${k}: ${v}`), `(রেফারেন্স: লিড #${leadId})`].join('\n');
-  return ok(c, { eventId, leadId, whatsappUrl: whatsappLink(waNumber, waText) || null, bookingUrl: s.booking_url || null }, 201);
+  // Hand-off: open WhatsApp with a summary of everything the visitor chose, so the conversation starts warm
+  // and the team sees at a glance what the client wants.
+  const waText = [
+    `আসসালামু আলাইকুম, আমি ${name}।`,
+    answerPairs.length ? 'ফ্রি পরামর্শ ফর্মে আমি যা বেছে নিয়েছি:' : '',
+    ...answerPairs.map(([k, v]) => `• ${k}: ${v}`),
+    !answerPairs.length && message ? message.slice(0, 600) : '',
+    `মোবাইল: ${phone}`,
+    `(রেফারেন্স: লিড #${leadId})`,
+  ].filter(Boolean).join('\n');
+  const wa = await siteWhatsapp(c.env, s, waText);
+  return ok(c, { eventId, leadId, whatsappUrl: wa?.url || null, whatsappText: wa?.text || null, whatsappCopy: !!wa?.copy, bookingUrl: s.booking_url || null }, 201);
 });
+
+/** The business WhatsApp with a pre-written message: the site number, the chat number, or the WhatsApp link from settings. */
+async function siteWhatsapp(env: AppBindings['Bindings'], s: Awaited<ReturnType<typeof getSettings>>, text: string) {
+  const cs = await env.DB.prepare('SELECT whatsapp_number FROM chat_settings WHERE id = 1').first<{ whatsapp_number: string }>();
+  return waHandoff([s.whatsapp_number, cs?.whatsapp_number], s.whatsapp_link, text);
+}
 
 /* ---------------- Tracking beacon (PageView / ViewContent mirror) ---------------- */
 interface TrackBody {
@@ -374,5 +388,9 @@ publicApi.post('/api/chat/handoff', async (c) => {
   if (!name || !phone) fail(422, 'নাম ও সঠিক মোবাইল নম্বর দিন');
   const conv = /^[\w-]{10,64}$/.test(sessionId) ? await c.env.DB.prepare('SELECT * FROM chat_conversations WHERE session_id = ?').bind(sessionId).first<ChatConv>() : null;
   const eventId = await saveChatLead(c, conv, name, phone, b.attribution);
-  return ok(c, { eventId });
+  // What the visitor asked in the chat, ready to send on WhatsApp, so the team sees what they want at a glance.
+  const asked = parseJson<{ role: string; content: string }[]>(conv?.transcript, []).filter((m) => m.role === 'user').slice(-6).map((m) => `• ${m.content.slice(0, 200)}`);
+  const text = [`আসসালামু আলাইকুম, আমি ${name}।`, asked.length ? 'চ্যাটে যা জানতে চেয়েছি:' : 'ওয়েবসাইট বানানোর বিষয়ে কথা বলতে চাই।', ...asked, `মোবাইল: ${phone}`].join('\n');
+  const wa = await siteWhatsapp(c.env, await getSettings(c.env), text);
+  return ok(c, { eventId, whatsappUrl: wa?.url || null, whatsappText: wa?.text || null, whatsappCopy: !!wa?.copy });
 });

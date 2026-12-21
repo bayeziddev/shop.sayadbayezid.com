@@ -11,6 +11,8 @@ import { confirmPayment, getOrder, getOrderByNumber, getOrderItems, newOrderNumb
 import { portalToken, verifyPortalToken } from '../lib/portal-token';
 import { sendMetaEvent } from '../lib/meta-capi';
 import { notifyAdmins } from '../lib/audit';
+import { alertOrder } from '../lib/notify';
+import { readSiteInfo } from '../lib/order-info';
 import { sslcommerzConfigured, sslcommerzInit, sslcommerzValidate } from '../lib/payment/sslcommerz';
 import { stripeConfigured, stripeCreateSession, stripeVerifyWebhook } from '../lib/payment/stripe';
 import { PAYMENT_METHOD_BN, type PaymentMethod } from '../../../shared/status';
@@ -105,6 +107,8 @@ orders.post('/api/orders', async (c) => {
   const phone = normalizeBdPhone(clampStr(body.phone, 30));
   const email = clampStr(body.email, 200).toLowerCase();
   const business = clampStr(body.business_name, 150);
+  const siteInfo = readSiteInfo(body);
+  if (siteInfo.email && !isEmail(siteInfo.email)) fail(422, 'ফুটারের ইমেইল ঠিকানাটি সঠিক নয়', 'site_email');
   const method = clampStr(body.payment_method, 30) as PaymentMethod;
   if (name.length < 2) fail(422, 'আপনার নাম লিখুন', 'name');
   if (!phone) fail(422, 'সঠিক মোবাইল নম্বর দিন', 'phone');
@@ -129,12 +133,13 @@ orders.post('/api/orders', async (c) => {
   const ua = clampStr(c.req.header('user-agent'), 400);
   const ins = await c.env.DB.prepare(
     `INSERT INTO orders (order_number, customer_name, customer_phone, customer_email, business_name, payment_method, subtotal, offer_discount, coupon_id, coupon_code, coupon_discount, total,
-       initiate_event_id, purchase_event_id, utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid, fbp, fbc, landing_page_id, referral_code, client_ip, user_agent, source_url, is_internal)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+       initiate_event_id, purchase_event_id, utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid, fbp, fbc, landing_page_id, referral_code, client_ip, user_agent, source_url, is_internal, site_info)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
   ).bind(
     orderNo, name, phone, email, business, method, price.subtotal, price.offerDiscount, price.couponId, price.couponCode, price.couponDiscount, price.total,
     initiateId, purchaseId, attr.utm_source, attr.utm_medium, attr.utm_campaign, attr.utm_content, attr.utm_term, attr.fbclid, attr.fbp, attr.fbc, attr.landing_page_id,
     attr.referral_code || (price.couponCode?.startsWith('REF') ? price.couponCode : ''), ip, ua, attr.source_url || `${publicOrigin(c.env)}/checkout`, attr.internal ? 1 : 0,
+    Object.keys(siteInfo).length ? JSON.stringify(siteInfo) : '',
   ).first<{ id: number }>();
   const orderId = ins!.id;
   await c.env.DB.batch([
@@ -156,6 +161,8 @@ orders.post('/api/orders', async (c) => {
       customData: { currency: 'BDT', value: price.total, content_ids: price.lines.map((l) => String(l.packageId)), content_type: 'product', num_items: price.lines.length },
     }),
     notifyAdmins(c.env, 'new_order', `নতুন অর্ডার ${orderNo} — ${taka(price.total)} (পেমেন্টের অপেক্ষায়)`, `#/orders/${orderId}`),
+    // Email (and Telegram / webhook, if set) to the team the moment an order is placed, paid or not.
+    alertOrder(c.env, 'new_order', order),
   ]).catch((e) => console.error(e)));
 
   const pay = await startPayment(c, order, productName);
@@ -197,6 +204,7 @@ orders.post('/api/orders/:no/manual-payment', async (c) => {
   if (!r.meta.changes) fail(409, 'এই অর্ডারের পেমেন্ট তথ্য আগেই জমা হয়েছে');
   const o = await getOrderByNumber(c.env, no);
   await notifyAdmins(c.env, 'payment', `পেমেন্ট যাচাই প্রয়োজন: ${no} (ট্রানজেকশন ${trx})`, `#/orders/${o!.id}`);
+  c.executionCtx.waitUntil(alertOrder(c.env, 'payment_submitted', o!, `ট্রানজেকশন আইডি: ${trx}${sender ? ` · পাঠানো হয়েছে: ${sender}` : ''}`).catch((e) => console.error(e)));
   return ok(c, { status: 'pending_verification' });
 });
 

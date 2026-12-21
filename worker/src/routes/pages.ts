@@ -8,7 +8,7 @@ import { liveOffer, currentPrice } from '../views/components';
 import { isOfferLive } from '../../../shared/pricing';
 import { offerFromRow, type OfferRow } from '../lib/catalog';
 import { randomToken, parseJson } from '../lib/util';
-import { contentIdOf, getOrderByNumber, getOrderItems } from '../lib/orders';
+import { contentIdOf, getOrderByNumber, getOrderItems, type OrderRow } from '../lib/orders';
 import { loadCourseCategories, loadPublicCourses } from '../lib/courses';
 import { verifyPortalToken } from '../lib/portal-token';
 import { PAYMENT_METHOD_BN, PAYMENT_STATUS_BN, PROJECT_STATUS_BN, type PaymentMethod, type ProjectStatus, type PaymentStatus } from '../../../shared/status';
@@ -16,7 +16,8 @@ import { manualInstructions, availableMethods } from './orders';
 import { raw } from '../lib/html';
 import type { ReviewView, DesignView, PortfolioView } from '../views/components';
 import { titledLines } from '../../../shared/media';
-import { whatsappLink } from '../lib/contact-links';
+import { waHandoff, whatsappLink } from '../lib/contact-links';
+import { orderWhatsappText, parseSiteInfo } from '../lib/order-info';
 import type { SiteSettings } from '../lib/settings';
 import type { Env } from '../env';
 
@@ -222,6 +223,12 @@ pages.get('/checkout', async (c) => {
 });
 pages.get('/cart', (c) => c.redirect('/checkout', 301));
 
+/** The order page's "send this on WhatsApp" link, with the order already written out. */
+async function orderHandoff(env: Env, s: SiteSettings, order: OrderRow, items: string[]) {
+  const cs = await env.DB.prepare('SELECT whatsapp_number FROM chat_settings WHERE id = 1').first<{ whatsapp_number: string }>();
+  return waHandoff([s.whatsapp_number, cs?.whatsapp_number], s.whatsapp_link, orderWhatsappText(order, items, parseSiteInfo(order.site_info)));
+}
+
 pages.get('/order/:no', async (c) => {
   const no = c.req.param('no');
   const token = c.req.query('t') || '';
@@ -244,6 +251,7 @@ pages.get('/order/:no', async (c) => {
       paymentLabel: PAYMENT_STATUS_BN[order.payment_status as PaymentStatus] || order.payment_status,
       methodLabel: PAYMENT_METHOD_BN[order.payment_method as PaymentMethod] || order.payment_method,
       manual,
+      wa: await orderHandoff(c.env, s, order, items.map((i) => i.package_name)),
       cancelled: c.req.query('r') === 'fail' || c.req.query('r') === 'cancel' || c.req.query('cancelled') === '1',
     }),
   );

@@ -7,6 +7,22 @@ export function whatsappLink(number: string, message: string): string {
   return `https://wa.me/${n}${message ? `?text=${encodeURIComponent(message)}` : ''}`;
 }
 
+/**
+ * A WhatsApp hand-off that carries a pre-written message. A phone number (or a wa.me/<number> link) opens the chat
+ * with the text already typed. A wa.me/message/… short link cannot carry text, so `copy` tells the page to copy
+ * the text to the clipboard first (the visitor pastes it). Null when no WhatsApp is configured at all.
+ */
+export function waHandoff(numbers: (string | null | undefined)[], link: string | null | undefined, text: string): { url: string; text: string; copy: boolean } | null {
+  const l = (link || '').trim();
+  const fromLink = l.match(/^https:\/\/(?:wa\.me\/|api\.whatsapp\.com\/send\/?\?phone=)\+?(\d{8,15})/)?.[1] || '';
+  for (const n of [...numbers, fromLink]) {
+    const url = whatsappLink(n || '', text);
+    if (url) return { url, text, copy: false };
+  }
+  if (/^https:\/\/(wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com)\//.test(l)) return { url: l, text, copy: true };
+  return null;
+}
+
 export function messengerLink(page: string): string {
   const p = (page || '').trim().replace(/^https?:\/\/(www\.)?(facebook\.com|m\.me)\//, '').replace(/\/$/, '');
   if (!p || !/^[\w.\-]+$/.test(p)) return '';

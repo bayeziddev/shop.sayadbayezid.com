@@ -8,6 +8,7 @@ import { hashPassword, verifyPassword } from '../lib/crypto';
 import { readAttribution } from '../lib/attribution';
 import { sendMetaEvent } from '../lib/meta-capi';
 import { notifyAdmins } from '../lib/audit';
+import { alertOrder } from '../lib/notify';
 import { getOrder, newOrderNumber, confirmPayment } from '../lib/orders';
 import { driveFetch, driveFileId, driveMeta, serviceAccount } from '../lib/google';
 import { portalToken } from '../lib/portal-token';
@@ -136,6 +137,7 @@ courses.post('/api/courses/:slug/order', async (c) => {
       customData: { currency: 'BDT', value: row.price, content_ids: [`course-${row.id}`], content_type: 'product', content_name: row.title, num_items: 1 },
     }),
     notifyAdmins(c.env, 'new_order', `নতুন কোর্স ভর্তি ${orderNo} — ${row.title}${free ? ' (ফ্রি)' : ' (পেমেন্টের অপেক্ষায়)'}`, `#/orders/${orderId}`),
+    alertOrder(c.env, 'new_order', order, free ? 'ফ্রি কোর্স — সাথে সাথে চালু হয়েছে' : ''),
   ]).catch((e) => console.error(e)));
 
   // A free course opens at once; a paid one only after the payment is confirmed.

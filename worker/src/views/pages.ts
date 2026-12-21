@@ -434,6 +434,20 @@ export function checkoutPage(s: SiteSettings, methods: { id: string; label: stri
             <label>ইমেইল<input name="email" type="email" maxlength="200" autocomplete="email" placeholder="আপডেট পেতে দিন"></label>
             <label>ব্যবসার নাম<input name="business_name" maxlength="150"></label>
           </div>
+          <details class="site-info" data-site-info>
+            <summary><span><strong>ওয়েবসাইটের তথ্য</strong> <span class="badge-soft">ঐচ্ছিক</span></span><small>ডোমেইন, ঠিকানা, ট্রেড লাইসেন্স, ফুটারের যোগাযোগ — এখন দিলে কাজের সময় আর জিজ্ঞেস করতে হবে না</small></summary>
+            <div class="grid-2">
+              <label>পছন্দের ডোমেইন নাম<input name="site_domain" maxlength="120" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="যেমন: amarshop.com"></label>
+              <label>ট্রেড লাইসেন্স নম্বর (থাকলে)<input name="site_trade_license" maxlength="60"></label>
+            </div>
+            <label>ব্যবসার ঠিকানা<input name="site_address" maxlength="300" autocomplete="street-address" placeholder="ফুটার ও যোগাযোগ পেজে দেখানো হবে"></label>
+            <div class="grid-2">
+              <label>ফুটারের ফোন / হোয়াটসঅ্যাপ<input name="site_phone" maxlength="40" inputmode="tel" placeholder="গ্রাহকরা যে নম্বরে যোগাযোগ করবে"></label>
+              <label>ফুটারের ইমেইল<input name="site_email" type="email" maxlength="200" placeholder="info@…"></label>
+            </div>
+            <label>ফেসবুক পেজ / সোশ্যাল লিংক<input name="site_social" maxlength="300" placeholder="facebook.com/আপনার-পেজ"></label>
+            <label>আর কিছু জানাতে চান<textarea name="site_note" maxlength="1000" rows="2" placeholder="রং, লোগো, কোন ফিচার জরুরি…"></textarea></label>
+          </details>
           <h2>পেমেন্ট মাধ্যম</h2>
           ${methods.length ? html`<div class="pay-methods">${methods.map((m, i) => html`<label class="pay-method"><input type="radio" name="payment_method" value="${m.id}" ${i === 0 ? raw('checked') : ''}><span><strong>${m.label}</strong><small>${m.hint}</small></span></label>`)}</div>`
             : html`<p class="notice">এই মুহূর্তে অনলাইন পেমেন্ট চালু নেই। অনুগ্রহ করে <a href="/contact">যোগাযোগ করুন</a>।</p>`}
@@ -462,7 +476,18 @@ export interface OrderView {
   manual_trx_id: string | null; created_at: string; kind?: string;
 }
 
-export function orderPage(o: OrderView, token: string, d: { statusLabel: string; paymentLabel: string; methodLabel: string; manual: null | { title: string; lines: string[] }; cancelled: boolean }): Raw {
+/** "Send this order on WhatsApp": the message is already written; a short link gets it copied to the clipboard first. */
+export function waHandoffBlock(wa: { url: string; text: string; copy: boolean } | null, title: string, note: string): Raw | string {
+  if (!wa) return '';
+  return html`<div class="wa-handoff">
+    <div class="wa-handoff-head"><span class="wa-ico" aria-hidden="true">💬</span><div><strong>${title}</strong><p class="small muted">${note}</p></div></div>
+    <a class="btn btn-whatsapp btn-lg btn-block" href="${safeUrl(wa.url)}" target="_blank" rel="noopener" data-contact-click="whatsapp" data-wa-copy="${wa.copy ? wa.text : ''}">হোয়াটসঅ্যাপে পাঠান</a>
+    ${wa.copy ? html`<p class="small muted">বাটনে চাপ দিলে মেসেজটি কপি হয়ে যাবে — হোয়াটসঅ্যাপ খুললে লেখার জায়গায় চেপে ধরে “Paste” করুন।</p>` : ''}
+    <details class="wa-preview"><summary>মেসেজটি দেখুন</summary><pre>${wa.text}</pre></details>
+  </div>`;
+}
+
+export function orderPage(o: OrderView, token: string, d: { statusLabel: string; paymentLabel: string; methodLabel: string; manual: null | { title: string; lines: string[] }; cancelled: boolean; wa?: { url: string; text: string; copy: boolean } | null }): Raw {
   const paid = o.payment_status === 'paid';
   const course = o.kind === 'course';
   return html`
@@ -495,6 +520,7 @@ export function orderPage(o: OrderView, token: string, d: { statusLabel: string;
             <button class="btn btn-primary">পেমেন্টের তথ্য জমা দিন</button><p class="form-msg" data-form-msg role="status"></p>
           </form></div>`
           : html`<button class="btn btn-primary btn-lg" data-retry-pay data-order="${o.order_number}" data-token="${token}">আবার পেমেন্ট করুন</button><p class="form-msg" data-form-msg role="status"></p>`}` : ''}
+      ${waHandoffBlock(d.wa ?? null, 'অর্ডারের তথ্য হোয়াটসঅ্যাপে পাঠান', 'আপনার অর্ডারের সব তথ্য লেখা হয়ে আছে — শুধু পাঠান, আমরা সাথে সাথে উত্তর দেব।')}
       <p class="small muted">এই পেজের লিংকটি সংরক্ষণ করে রাখুন — এখান থেকেই অর্ডারের সব আপডেট দেখতে পাবেন। ${paid ? html`<a href="/invoice/${o.order_number}?t=${token}" target="_blank">ইনভয়েস ডাউনলোড</a>` : ''}</p>
     </div>
   </div>
