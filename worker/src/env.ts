@@ -17,6 +17,8 @@ export interface Env {
    * e.g. https://shop.sayadbayezid.com. Used for canonical URLs, sitemap and CORS.
    */
   PUBLIC_SITE_URL?: string;
+  /** Origins of our other sites (the demo hub) allowed to send browsing events to /api/track. See partnerOrigins(). */
+  TRACK_PARTNER_ORIGINS?: string;
   APP_ENV: 'production' | 'staging' | 'development' | 'test';
   /** 'live' | 'sandbox'. In sandbox NO Purchase event ever reaches the Meta pixel or CAPI. */
   PAYMENT_MODE: 'live' | 'sandbox';

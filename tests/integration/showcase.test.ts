@@ -147,6 +147,25 @@ describe('tracking accuracy', () => {
     expect((await call('/api/track', json({ event: 'Purchase', eventId: 'pu_abcdef123456', url: 'https://shop.example.com/' }))).status).toBe(422);
   });
 
+  it('mirrors the demo hub on the same pixel: its shape, its order click, never its Purchase', async () => {
+    const hub = (event_name: string, url = 'https://demu.sayadbayezid.com/d/lks-attire-shop/') => call('/api/track', json({
+      event_name, event_id: '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed', event_source_url: url,
+      custom_data: { demo_slug: 'lks-attire-shop', site_section: 'demo-hub', traffic_type: 'ads' }, user_data: { fbp: 'fb.1.1.1', fbc: null },
+    }));
+    for (const e of ['PageView', 'ViewContent', 'Lead', 'Contact']) expect((await hub(e)).body.data, e).toEqual({ accepted: true });
+    for (const e of ['Purchase', 'InitiateCheckout', 'LeadBoxStep']) expect((await hub(e)).status, e).toBe(422);
+    // A look-alike host is not the hub, and the hub's Lead is not allowed on our own URLs.
+    expect((await hub('Lead', 'https://demu.sayadbayezid.com.evil.example/x')).status).toBe(422);
+    expect((await hub('Lead', 'https://shop.example.com/')).status).toBe(422);
+  });
+
+  it('lets the demo hub (and only it) call /api/track across origins', async () => {
+    const pre = (origin: string, path = '/api/track') => SELF.fetch(BASE + path, { method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
+    expect((await pre('https://demu.sayadbayezid.com')).headers.get('access-control-allow-origin')).toBe('https://demu.sayadbayezid.com');
+    expect((await pre('https://evil.example')).headers.get('access-control-allow-origin')).toBeNull();
+    expect((await pre('https://demu.sayadbayezid.com', '/api/leads')).headers.get('access-control-allow-origin')).not.toBe('https://demu.sayadbayezid.com');
+  });
+
   it('tells the owner what is wrong with the setup, and links GA4 across the two domains', async () => {
     const h = await adminSession();
     const r = await call('/api/admin/tracking', { headers: h });

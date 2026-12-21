@@ -114,3 +114,10 @@ export function maskSecret(v: string | undefined): string {
 export const publicOrigin = (env: { SITE_URL: string; PUBLIC_SITE_URL?: string }) => (env.PUBLIC_SITE_URL || env.SITE_URL).replace(/\/$/, '');
 /** True when the storefront is served from GitHub Pages and the Worker is only the backend. */
 export const isSplit = (env: { SITE_URL: string; PUBLIC_SITE_URL?: string }) => !!env.PUBLIC_SITE_URL && publicOrigin(env) !== env.SITE_URL.replace(/\/$/, '');
+/**
+ * Our other sites whose visits are measured on this site's pixel through /api/track — by default the demo hub,
+ * where ad visitors open the live demos. Comma-separated origins in TRACK_PARTNER_ORIGINS replace the default;
+ * an empty value turns it off.
+ */
+export const partnerOrigins = (env: { TRACK_PARTNER_ORIGINS?: string }) =>
+  (env.TRACK_PARTNER_ORIGINS ?? 'https://demu.sayadbayezid.com').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);

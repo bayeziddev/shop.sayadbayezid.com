@@ -8,7 +8,7 @@ import { publicApi } from './routes/public-api';
 import { portal } from './routes/portal';
 import { admin } from './routes/admin';
 import { runScheduled, maybeRunMaintenance } from './lib/cron';
-import { randomToken, publicOrigin, isSplit } from './lib/util';
+import { randomToken, publicOrigin, isSplit, partnerOrigins } from './lib/util';
 import { cors } from 'hono/cors';
 
 const app = new Hono<AppBindings>();
@@ -66,11 +66,15 @@ app.get('/healthz', (c) => c.json({ ok: true }));
 /**
  * CORS: when the storefront is a static copy on GitHub Pages (PUBLIC_SITE_URL), its browser JS calls
  * this Worker's public API. Only that origin is allowed, never for /api/admin (admin stays same-origin).
+ * The demo hub (partnerOrigins) may call /api/track and nothing else, so demo visits reach the same pixel.
  */
 app.use('/api/*', async (c, next) => {
-  if (c.req.path.startsWith('/api/admin') || !isSplit(c.env)) return next();
+  if (c.req.path.startsWith('/api/admin')) return next();
+  const allowed = new Set<string>(isSplit(c.env) ? [publicOrigin(c.env)] : []);
+  if (c.req.path === '/api/track') for (const o of partnerOrigins(c.env)) allowed.add(o);
+  if (!allowed.size) return next();
   return cors({
-    origin: (o) => (o === publicOrigin(c.env) ? o : null),
+    origin: (o) => (allowed.has(o) ? o : null),
     allowMethods: ['GET', 'POST', 'OPTIONS'],
     allowHeaders: ['content-type', 'x-portal-token'],
     maxAge: 86400,

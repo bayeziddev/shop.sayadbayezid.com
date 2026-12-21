@@ -27,6 +27,9 @@ export interface HomeData {
   /** "সমস্যা | সমাধান" pairs from settings.home_problems. */
   problems: { title: string; text: string }[];
   minPrice: number | null;
+  /** Lowest price a visitor pays today (live offers applied), and that package's regular price. */
+  fromPrice: number | null;
+  fromRegular: number | null;
   now: number;
   /** Online courses: their own lane on the home page. */
   courseCategories: CourseCategoryRow[];
@@ -44,36 +47,30 @@ export function homePage(d: HomeData): Raw {
     d.stats.reviewCount > 0 ? html`<div class="stat"><strong>${bnDigits(d.stats.reviewAvg.toFixed(1))}/৫</strong><span>${bnDigits(d.stats.reviewCount)}টি ক্লায়েন্ট রিভিউর গড়</span></div>` : '',
   ].filter(Boolean);
   const kinds = DESIGN_KINDS.filter(([k]) => d.designs.some((x) => x.kind === k));
-  const courseCount = d.courses.length;
-  const liveCourses = d.courses.filter((c) => !c.comingSoon);
-  const courseMin = liveCourses.length ? Math.min(...liveCourses.map((c) => c.price)) : null;
   return html`
-<section class="hero hero-paths mesh">
-  <div class="container">
-    <div class="paths-head reveal" data-edit="settings">
-      <span class="eyebrow">${d.settings.brand_name} · ওয়েবসাইট ও অনলাইন কোর্স</span>
-      <h1>ব্যবসা অনলাইনে নিন — <span class="grad-text">রেডি ওয়েবসাইট</span> দিয়ে বিক্রি শুরু করুন, <span class="grad-text-c">কোর্সে শিখে</span> নিজেই বড় করুন</h1>
+<section class="hero hero-home mesh">
+  <div class="container hero-grid">
+    <div class="hero-copy reveal" data-edit="settings">
+      <span class="eyebrow">${d.settings.brand_name} · রেডি ই-কমার্স ওয়েবসাইট</span>
+      <h1>ইনবক্স নয়, <span class="grad-text">নিজের অনলাইন দোকানে</span> অর্ডার নিন — ২৪ ঘণ্টা, গুছিয়ে</h1>
       <p class="lead">${d.settings.brand_tagline}</p>
+      ${d.fromPrice !== null ? html`<p class="hero-price"><span class="hero-price-label">শুরু মাত্র</span> <strong>${taka(d.fromPrice)}</strong>${d.fromRegular !== null && d.fromRegular > d.fromPrice ? html` <s>${taka(d.fromRegular)}</s> <span class="hero-price-off">${bnDigits(Math.round((1 - d.fromPrice / d.fromRegular) * 100))}% ছাড়</span>` : ''} <span class="hero-price-note">এককালীন পেমেন্ট · ${bnDigits(d.categories.filter((c) => c.package_count > 0).length)}টি ব্যবসার ধরনের জন্য রেডি</span></p>` : ''}
+      <div class="hero-cta">
+        <a class="btn btn-primary btn-lg" href="#categories">ওয়েবসাইট বেছে নিন <span aria-hidden="true">↓</span></a>
+        ${d.settings.lead_box_enabled
+          ? html`<button type="button" class="btn btn-ghost btn-lg" data-leadbox-open data-leadbox-from="hero">২ মিনিটে ফ্রি পরামর্শ</button>`
+          : html`<a class="btn btn-ghost btn-lg" href="/packages">সব প্যাকেজ</a>`}
+      </div>
+      <ul class="hero-points"><li>✓ কেনার আগে লাইভ ডেমো চালিয়ে দেখুন</li><li>✓ এক দাম — বিক্রি থেকে কোনো কমিশন নেই</li><li>✓ আপনার অনুমোদনের পরেই লাইভ</li></ul>
+      ${d.courses.length ? html`<p class="hero-alt"><a class="link-cta" href="#courses">নিজে শিখতে চান? অনলাইন কোর্স দেখুন →</a></p>` : ''}
     </div>
-    <div class="paths">
-      <a class="path path-web reveal" href="#websites">
-        <span class="path-n" aria-hidden="true">০১</span>
-        <span class="path-ico" aria-hidden="true">🛒</span>
-        <h2>রেডি ওয়েবসাইট</h2>
-        <p>ইনবক্স নয়, নিজের অনলাইন দোকানে অর্ডার নিন — ২৪ ঘণ্টা, গুছিয়ে।</p>
-        <ul><li>কেনার আগে লাইভ ডেমো চালিয়ে দেখুন</li><li>এক দাম — বিক্রি থেকে কোনো কমিশন নেই</li><li>আপনার অনুমোদনের পরেই লাইভ</li></ul>
-        <span class="path-foot"><span>${bnDigits(d.categories.filter((c) => c.package_count > 0).length)}টি ব্যবসার ধরন${d.minPrice ? html` · ${taka(d.minPrice)} থেকে` : ''}</span><span class="path-go">ওয়েবসাইট দেখুন <span aria-hidden="true">↓</span></span></span>
-      </a>
-      <a class="path path-course reveal" href="#courses">
-        <span class="path-n" aria-hidden="true">০২</span>
-        <span class="path-ico" aria-hidden="true">🎓</span>
-        <h2>অনলাইন কোর্স</h2>
-        <p>ডিজিটাল মার্কেটিং, ডেভেলপমেন্ট, পাইথন — লেসন ধরে ধরে, হাতে-কলমে শিখুন।</p>
-        <ul><li>ফ্রি প্রিভিউ লেসন দেখে তারপর ভর্তি</li><li>পেমেন্ট নিশ্চিত হলেই কোর্স প্রোফাইলে চালু</li><li>নিজের সময়ে, মোবাইলেই শিখুন</li></ul>
-        <span class="path-foot"><span>${courseCount ? html`${bnDigits(courseCount)}টি কোর্স${courseMin !== null ? html` · ${courseMin ? html`${taka(courseMin)} থেকে` : 'ফ্রি কোর্সও আছে'}` : ''}` : 'নতুন কোর্স শীঘ্রই'}${d.students > 0 ? html` · ${bnDigits(d.students)} জন শিক্ষার্থী` : ''}</span><span class="path-go">কোর্স দেখুন <span aria-hidden="true">↓</span></span></span>
-      </a>
-    </div>
-    ${d.settings.lead_box_enabled ? html`<p class="paths-more"><button type="button" class="link-cta hero-advice" data-leadbox-open data-leadbox-from="hero">কোন ওয়েবসাইট নেবেন বুঝতে পারছেন না? ২ মিনিটে ফ্রি পরামর্শ নিন →</button></p>` : ''}
+    ${showcase.length ? html`<div class="showcase reveal" data-rotator aria-roledescription="স্লাইডশো" aria-label="আমাদের রেডি ওয়েবসাইটের ডেমো">
+      ${showcase.map((p, i) => html`<figure class="slide ${i === 0 ? 'is-active' : ''}" data-slide>
+        <a href="/package/${p.slug}" aria-label="${p.name} — বিস্তারিত দেখুন">${browserFrame(p, { eager: i === 0, video: true })}</a>
+        <figcaption><span><strong>${p.name}</strong></span>${demoLink(p, p.demoUrl, 'লাইভ ডেমো খুলুন', 'link-cta')}</figcaption>
+      </figure>`)}
+      <div class="dots">${showcase.map((_, i) => html`<button data-dot="${i}" aria-label="স্লাইড ${bnDigits(i + 1)}" ${i === 0 ? raw('aria-current="true"') : ''}></button>`)}</div>
+    </div>` : ''}
   </div>
 </section>
 
@@ -81,26 +78,9 @@ export function homePage(d: HomeData): Raw {
   <div class="container">
     <header class="lane-head">
       <span class="lane-n" aria-hidden="true">০১</span>
-      <div class="lane-title"><span class="lane-kicker">ওয়েবসাইট</span><h2 id="lane-web-h">আপনার ব্যবসার জন্য রেডি ওয়েবসাইট</h2><p>পাশের তালিকা থেকে ব্যবসার ধরন বেছে নিন — প্রতিটি সাইটের লাইভ ডেমো আছে, এক দাম ${d.minPrice ? taka(d.minPrice) : ''}</p></div>
+      <div class="lane-title"><span class="lane-kicker">ওয়েবসাইট</span><h2 id="lane-web-h">আপনার ব্যবসার জন্য রেডি ওয়েবসাইট</h2><p>পাশের তালিকা থেকে ব্যবসার ধরন বেছে নিন — প্রতিটি সাইটের লাইভ ডেমো আছে${d.fromPrice !== null ? `, ${taka(d.fromPrice)} থেকে শুরু` : ''}</p></div>
       <a class="btn btn-ghost" href="/packages">সব প্যাকেজ এক পেজে <span aria-hidden="true">→</span></a>
     </header>
-    <div class="lane-intro">
-      <div class="hero-copy reveal" data-edit="settings">
-        <h3 class="lane-sub">ইনবক্স নয়, <span class="grad-text">নিজের অনলাইন দোকানে</span> অর্ডার নিন — ২৪ ঘণ্টা, গুছিয়ে</h3>
-        <ul class="hero-points"><li>✓ কেনার আগে লাইভ ডেমোতে নিজে চালিয়ে দেখুন</li><li>✓ এক দাম — বিক্রি থেকে কোনো কমিশন নেই</li><li>✓ আপনার অনুমোদনের পরেই লাইভ</li></ul>
-        <div class="hero-cta">
-          <a class="btn btn-primary btn-lg" href="#categories">ব্যবসার ধরন বেছে নিন <span aria-hidden="true">↓</span></a>
-          <a class="btn btn-ghost btn-lg" href="/designs">ডিজাইন গ্যালারি</a>
-        </div>
-      </div>
-      ${showcase.length ? html`<div class="showcase reveal" data-rotator aria-roledescription="স্লাইডশো" aria-label="আমাদের রেডি ওয়েবসাইটের ডেমো">
-        ${showcase.map((p, i) => html`<figure class="slide ${i === 0 ? 'is-active' : ''}" data-slide>
-          <a href="/package/${p.slug}" aria-label="${p.name} — বিস্তারিত দেখুন">${browserFrame(p, { eager: i === 0, video: true })}</a>
-          <figcaption><span><strong>${p.name}</strong></span>${demoLink(p, p.demoUrl, 'লাইভ ডেমো খুলুন', 'link-cta')}</figcaption>
-        </figure>`)}
-        <div class="dots">${showcase.map((_, i) => html`<button data-dot="${i}" aria-label="স্লাইড ${bnDigits(i + 1)}" ${i === 0 ? raw('aria-current="true"') : ''}></button>`)}</div>
-      </div>` : ''}
-    </div>
     <div id="categories" class="lane-anchor">${catalogBrowser(d.categories, d.packages, d.coupons, d.now, mediaUrl)}</div>
   </div>
 </section>

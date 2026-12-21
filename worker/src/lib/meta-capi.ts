@@ -11,7 +11,7 @@ import { getSettings } from './settings';
  *    gateway-validated (or human-verified) payment AND PAYMENT_MODE = 'live'.
  *  - In any non-production environment nothing is sent at all.
  */
-export type MetaEventName = 'PageView' | 'ViewContent' | 'Lead' | 'InitiateCheckout' | 'Purchase' | 'LeadBoxStep';
+export type MetaEventName = 'PageView' | 'ViewContent' | 'Lead' | 'InitiateCheckout' | 'Purchase' | 'LeadBoxStep' | 'Contact';
 
 export interface MetaUserInput {
   email?: string;

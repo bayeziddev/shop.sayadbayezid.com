@@ -5,9 +5,9 @@ import { fail, ok, readJson } from '../lib/http';
 import { getSettings } from '../lib/settings';
 import { loadPublicPackages, type CategoryRow } from '../lib/catalog';
 import { rateLimit } from '../lib/ratelimit';
-import { clampStr, clientIp, isEmail, normalizeBdPhone, randomToken, toInt, parseJson, nowIso, taka, publicOrigin } from '../lib/util';
+import { clampStr, clientIp, isEmail, normalizeBdPhone, randomToken, toInt, parseJson, nowIso, taka, publicOrigin, partnerOrigins } from '../lib/util';
 import { readAttribution } from '../lib/attribution';
-import { sendMetaEvent } from '../lib/meta-capi';
+import { sendMetaEvent, type MetaEventName } from '../lib/meta-capi';
 import { notifyAdmins } from '../lib/audit';
 import { alertNewLead } from '../lib/notify';
 import { whatsappLink, messengerLink, phoneInText, nameInText, plainChatText } from '../lib/contact-links';
@@ -110,27 +110,48 @@ publicApi.post('/api/leads', async (c) => {
 });
 
 /* ---------------- Tracking beacon (PageView / ViewContent mirror) ---------------- */
+interface TrackBody {
+  event?: string; eventId?: string; url?: string; customData?: Record<string, unknown>; fbp?: string; fbc?: string;
+  // The demo hub's script (assets/hub-track.js in the demo repository) posts these names instead.
+  event_name?: string; event_id?: string; event_source_url?: string; custom_data?: Record<string, unknown>; user_data?: { fbp?: string | null; fbc?: string | null };
+}
+
+const startsWithOrigin = (url: string, origin: string) => url === origin || url.startsWith(origin + '/') || url.startsWith(origin + '?');
+
 publicApi.post('/api/track', async (c) => {
   await rateLimit(c.env, 'track', clientIp(c.req.raw), 120, 60);
-  const b = await readJson<{ event?: string; eventId?: string; url?: string; customData?: Record<string, unknown>; fbp?: string; fbc?: string }>(c);
-  // Only browsing events can be mirrored this way. Lead / InitiateCheckout / Purchase are fired by the server
-  // itself at the moment they are confirmed, so they can never be triggered from the browser.
-  // LeadBoxStep is a custom (non-conversion) signal: which lead-box question was answered, for audiences.
-  if (b.event !== 'PageView' && b.event !== 'ViewContent' && b.event !== 'LeadBoxStep') fail(422, 'অননুমোদিত ইভেন্ট');
-  const eventId = clampStr(b.eventId, 64);
-  if (!/^[\w-]{8,64}$/.test(eventId)) fail(422, 'ইভেন্ট আইডি সঠিক নয়');
-  const url = clampStr(b.url, 1000);
-  // Only page views of this site (the Worker itself or the public storefront, e.g. GitHub Pages) are mirrored.
+  const b = await readJson<TrackBody>(c);
+  const event = b.event ?? b.event_name;
+  const url = clampStr(b.url ?? b.event_source_url, 1000);
+  // Our own pages (the Worker itself or the public storefront, e.g. GitHub Pages), or the demo hub.
   const own = [c.env.SITE_URL, publicOrigin(c.env)].map((o) => o.replace(/\/$/, ''));
-  if (!own.some((o) => url === o || url.startsWith(o + '/') || url.startsWith(o + '?'))) return ok(c, { sent: false });
+  const partner = !own.some((o) => startsWithOrigin(url, o)) && partnerOrigins(c.env).some((o) => startsWithOrigin(url, o));
+  // Only browsing events can be mirrored this way. Lead / InitiateCheckout / Purchase on this site are fired by the
+  // server itself at the moment they are confirmed, so they can never be triggered from the browser here.
+  // LeadBoxStep is a custom (non-conversion) signal: which lead-box question was answered, for audiences.
+  // The demo hub has no server of its own: its "order this site" click (Lead) and contact click are mirrored
+  // here so the pixel sees them from both sides, stamped site_section=demo-hub so they can be told apart.
+  const allowedEvents = partner ? ['PageView', 'ViewContent', 'Lead', 'Contact'] : ['PageView', 'ViewContent', 'LeadBoxStep'];
+  if (!event || !allowedEvents.includes(event)) fail(422, 'অননুমোদিত ইভেন্ট');
+  const eventId = clampStr(b.eventId ?? b.event_id, 64);
+  if (!/^[\w-]{8,64}$/.test(eventId)) fail(422, 'ইভেন্ট আইডি সঠিক নয়');
+  if (!partner && !own.some((o) => startsWithOrigin(url, o))) return ok(c, { sent: false });
   const s = await getSettings(c.env);
-  const cd = (b.customData && typeof b.customData === 'object' ? b.customData : {}) as Record<string, unknown>;
-  const custom = b.event === 'ViewContent'
-    ? { content_ids: Array.isArray(cd.content_ids) ? cd.content_ids.slice(0, 5).map(String) : [], content_type: 'product', value: toInt(cd.value), currency: 'BDT' }
-    : b.event === 'LeadBoxStep' ? { step: clampStr(cd.step, 30), answer: clampStr(cd.answer, 80) } : {};
+  const raw = b.customData ?? b.custom_data;
+  const cd = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const ids = (Array.isArray(cd.content_ids) ? cd.content_ids : cd.demo_slug ? [cd.demo_slug] : []).slice(0, 5).map((x) => clampStr(x, 80)).filter(Boolean);
+  const hub = partner
+    ? Object.fromEntries((['site_section', 'traffic_type', 'demo_slug', 'demo_page', 'page_type', 'utm_source', 'utm_medium', 'utm_campaign'] as const)
+        .map((k) => [k, clampStr(cd[k], 80)]).filter(([, v]) => v))
+    : {};
+  const custom = event === 'ViewContent'
+    ? { content_ids: ids, content_type: 'product', ...(partner ? {} : { value: toInt(cd.value), currency: 'BDT' }), ...hub }
+    : event === 'LeadBoxStep' ? { step: clampStr(cd.step, 30), answer: clampStr(cd.answer, 80) } : hub;
+  const fbp = b.fbp ?? b.user_data?.fbp ?? '';
+  const fbc = b.fbc ?? b.user_data?.fbc ?? '';
   c.executionCtx.waitUntil(sendMetaEvent(c.env, s.meta_pixel_id, {
-    name: b.event, eventId, sourceUrl: url,
-    user: { ip: clientIp(c.req.raw), userAgent: c.req.header('user-agent'), fbp: clampStr(b.fbp, 200), fbc: clampStr(b.fbc, 600) },
+    name: event as MetaEventName, eventId, sourceUrl: url,
+    user: { ip: clientIp(c.req.raw), userAgent: c.req.header('user-agent'), fbp: clampStr(fbp, 200), fbc: clampStr(fbc, 600) },
     customData: custom,
   }).catch(() => {}));
   return ok(c, { accepted: true });
