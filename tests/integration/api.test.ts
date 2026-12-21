@@ -190,6 +190,15 @@ describe('tracking & landing pages', () => {
     expect(lead.lead_event_id).toBe(r.body.data.eventId);
   });
 
+  it('ships the ad landing page /lp/website-offer: the ৳6,000 offer, the order button and the lead form', async () => {
+    const r = await SELF.fetch(BASE + '/lp/website-offer?utm_source=facebook&utm_medium=paid_social');
+    expect(r.status).toBe(200);
+    const page = await r.text();
+    expect(page).toContain('ফেসবুক পেজের অর্ডার ইনবক্সে হারিয়ে যায়?');
+    expect(page).toContain('href="/package/clothing-website"');
+    expect(page).toContain('id="lp-form"');
+  });
+
   it('landing pages can be published and retired without a developer', async () => {
     const h = await adminSession();
     const c = await call('/api/admin/landing-pages', json({ title: 'ঈদ ক্যাম্পেইন', slug: 'eid-2026', status: 'published', blocks: [{ type: 'hero', heading: 'ঈদ অফার' }, { type: 'lead_form' }] }, h));

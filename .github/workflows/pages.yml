@@ -34,6 +34,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       WORKER_NAME: ${{ vars.WORKER_NAME || 'cwb-agency' }}
       PAGES_DOMAIN: ${{ vars.PAGES_DOMAIN }}
+      # Set → the Worker's custom domain is the real site and the Pages domain only forwards old links to it.
+      CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -74,7 +76,7 @@ jobs:
             echo ""
             echo "| | URL |"
             echo "|---|---|"
-            echo "| Storefront (GitHub Pages) | https://$PAGES_DOMAIN |"
+            if [ -n "$CUSTOM_DOMAIN" ]; then echo "| GitHub Pages (forwards old links) | https://$PAGES_DOMAIN → https://${CUSTOM_DOMAIN%%,*} |"; else echo "| Storefront (GitHub Pages) | https://$PAGES_DOMAIN |"; fi
             echo "| Backend / API (Cloudflare Worker) | $WORKER_URL |"
             echo "| Admin panel | $WORKER_URL/admin/ |"
           } >> "$GITHUB_STEP_SUMMARY"
