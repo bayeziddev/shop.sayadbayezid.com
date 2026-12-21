@@ -21,6 +21,7 @@ import { aiErrorBn, buildProvider, getAIConfig, keyStatus, parseAiJson, PROVIDER
 import { sslcommerzConfigured } from '../../lib/payment/sslcommerz';
 import { stripeConfigured } from '../../lib/payment/stripe';
 import { REQUIREMENT_FIELDS } from '../portal';
+import { parseSiteInfo, siteInfoPairs, sourceOf, type SourceFields } from '../../lib/order-info';
 
 export const admin = new Hono<AppBindings>();
 
@@ -177,16 +178,35 @@ const ordersList: ResourceDef = {
   filterCols: ['project_status', 'payment_status', 'payment_method', 'utm_campaign', 'kind'], orderBy: 'id DESC',
 };
 
-admin.get('/orders', async (c) => ok(c, await listRows(c, ordersList)));
+/** Adds where each order came from (ad, landing page, referral, direct), with the landing page's title. */
+async function withSource<T extends Record<string, unknown>>(env: AppBindings['Bindings'], rows: T[]): Promise<(T & { source: ReturnType<typeof sourceOf> })[]> {
+  const ids = [...new Set(rows.map((r) => Number(r.landing_page_id) || 0).filter(Boolean))];
+  const titles = new Map<number, string>();
+  if (ids.length) {
+    const lp = await env.DB.prepare(`SELECT id, title FROM landing_pages WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ id: number; title: string }>();
+    for (const r of lp.results) titles.set(r.id, r.title);
+  }
+  return rows.map((r) => {
+    const src = sourceOf(r as SourceFields);
+    const t = titles.get(Number(r.landing_page_id));
+    return { ...r, source: t ? { ...src, label: src.label.replace(/ল্যান্ডিং পেজ #\d+/, `ল্যান্ডিং পেজ: ${t}`) } : src };
+  });
+}
+
+admin.get('/orders', async (c) => {
+  const list = await listRows(c, ordersList);
+  return ok(c, { ...list, items: await withSource(c.env, list.items) });
+});
 
 admin.get('/orders/export.csv', requirePerm('export'), async (c) => {
   const rows = (await c.env.DB.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 10000').all<Record<string, unknown>>()).results;
   await audit(c.env, c.get('admin').id, 'export', 'orders', null, { count: rows.length }, clientIp(c.req.raw));
-  return csvResponse('orders', toCsv(rows.map((r) => ({ ...r, project_status: PROJECT_STATUS_BN[r.project_status as ProjectStatus] })), [
+  return csvResponse('orders', toCsv(rows.map((r) => ({ ...r, project_status: PROJECT_STATUS_BN[r.project_status as ProjectStatus], source_label: sourceOf(r as SourceFields).label, site_info_text: siteInfoPairs(parseSiteInfo(r.site_info as string)).map(([k, v]) => `${k}: ${v}`).join(' | ') })), [
     { key: 'order_number', label: 'অর্ডার নম্বর' }, { key: 'invoice_number', label: 'ইনভয়েস নম্বর' }, { key: 'created_at', label: 'তারিখ' },
     { key: 'customer_name', label: 'নাম' }, { key: 'customer_phone', label: 'ফোন' }, { key: 'customer_email', label: 'ইমেইল' }, { key: 'business_name', label: 'ব্যবসা' },
     { key: 'total', label: 'মোট' }, { key: 'payment_method', label: 'পেমেন্ট মাধ্যম' }, { key: 'payment_status', label: 'পেমেন্ট অবস্থা' }, { key: 'project_status', label: 'প্রজেক্ট অবস্থা' },
     { key: 'coupon_code', label: 'কুপন' }, { key: 'utm_source', label: 'ইউটিএম সোর্স' }, { key: 'utm_campaign', label: 'ইউটিএম ক্যাম্পেইন' }, { key: 'utm_content', label: 'ইউটিএম কনটেন্ট' }, { key: 'landing_page_id', label: 'ল্যান্ডিং পেজ' },
+    { key: 'source_label', label: 'উৎস' }, { key: 'site_info_text', label: 'ওয়েবসাইটের তথ্য' },
   ]));
 });
 
@@ -202,8 +222,9 @@ admin.get('/orders/:id', async (c) => {
     c.env.DB.prepare('SELECT submitted_at, updated_at FROM project_requirements WHERE order_id = ?').bind(id).first(),
   ]);
   const token = await portalToken(c.env, o.order_number);
+  const [withSrc] = await withSource(c.env, [o as unknown as Record<string, unknown>]);
   return ok(c, {
-    order: { ...o, delivery_links: parseJson(o.delivery_links, []) },
+    order: { ...o, delivery_links: parseJson(o.delivery_links, []), source: withSrc.source, site_info: siteInfoPairs(parseSiteInfo(o.site_info)) },
     items: items.map((i) => ({ ...i, addons: parseJson(i.addons, []) })),
     history: history.results, messages: messages.results, files: files.results,
     requirementsSubmitted: req,
@@ -364,6 +385,7 @@ admin.get('/leads/export.csv', requirePerm('export'), async (c) => {
     { key: 'id', label: 'আইডি' }, { key: 'created_at', label: 'তারিখ' }, { key: 'source', label: 'উৎস' }, { key: 'name', label: 'নাম' }, { key: 'phone', label: 'ফোন' },
     { key: 'email', label: 'ইমেইল' }, { key: 'business_name', label: 'ব্যবসা' }, { key: 'message', label: 'বার্তা' }, { key: 'status', label: 'অবস্থা' },
     { key: 'utm_source', label: 'ইউটিএম সোর্স' }, { key: 'utm_campaign', label: 'ইউটিএম ক্যাম্পেইন' }, { key: 'utm_content', label: 'ইউটিএম কনটেন্ট' }, { key: 'landing_page_id', label: 'ল্যান্ডিং পেজ' },
+    { key: 'source_label', label: 'উৎস' }, { key: 'site_info_text', label: 'ওয়েবসাইটের তথ্য' },
   ]));
 });
 admin.get('/leads/:id', async (c) => {

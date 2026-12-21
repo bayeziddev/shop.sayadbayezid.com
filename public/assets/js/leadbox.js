@@ -231,13 +231,16 @@ function done(name, r) {
     <div class="lb-check" aria-hidden="true">✓</div>
     <h3>ধন্যবাদ, ${esc(name)}!</h3>
     <p>আপনার তথ্য আমরা পেয়েছি। খুব দ্রুত হোয়াটসঅ্যাপে আপনার সাথে যোগাযোগ করব${CFG.hours ? ` (${esc(CFG.hours)})` : ''}।</p>
-    ${r.whatsappUrl ? `<a class="btn btn-whatsapp btn-lg btn-block" href="${esc(r.whatsappUrl)}" target="_blank" rel="noopener" data-contact-click="whatsapp" data-lb-wa>💬 এখনই হোয়াটসঅ্যাপে কথা বলুন</a>` : ''}
+    ${r.whatsappUrl ? `<a class="btn btn-whatsapp btn-lg btn-block" href="${esc(r.whatsappUrl)}" target="_blank" rel="noopener" data-contact-click="whatsapp" data-lb-wa data-wa-copy="${r.whatsappCopy ? esc(r.whatsappText || '') : ''}">💬 আপনার পছন্দগুলো হোয়াটসঅ্যাপে পাঠান</a>
+      ${r.whatsappCopy ? '<p class="small muted">চাপ দিলে আপনার পছন্দের সারাংশ কপি হবে — হোয়াটসঅ্যাপে “Paste” করে পাঠান।</p>' : ''}
+      ${r.whatsappText ? `<details class="wa-preview"><summary>সারাংশটি দেখুন</summary><pre>${esc(r.whatsappText)}</pre></details>` : ''}` : ''}
     ${r.bookingUrl ? `<a class="btn btn-ghost btn-block" href="${esc(r.bookingUrl)}" target="_blank" rel="noopener">📅 ফোন কলের সময় বুক করুন</a>` : ''}
     <a class="btn btn-ghost btn-block" href="/packages">ততক্ষণে সব ডেমো দেখুন →</a>
     <p class="small muted" data-lb-redirect hidden></p>
   </div>`;
   // Phones: hand over to WhatsApp automatically (cancellable) so the chat starts while interest is hot.
-  if (CFG.autoWhatsapp && isPhone && r.whatsappUrl) {
+  // (Not for a short link: its summary has to be copied, and that needs the visitor's own tap.)
+  if (CFG.autoWhatsapp && isPhone && r.whatsappUrl && !r.whatsappCopy) {
     const note = $('[data-lb-redirect]', body);
     let n = 3;
     note.hidden = false;

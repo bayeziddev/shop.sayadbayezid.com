@@ -912,3 +912,24 @@ h1, h2 { overflow-wrap: break-word; }
 }
 .course-locked { margin: 1rem 0 0; }
 .live-offer { display: contents; }
+
+/* Checkout: optional site details (domain, address, trade licence, footer contacts) */
+.site-info { border: 1px dashed color-mix(in srgb, var(--accent, #6d5efc) 45%, var(--border)); border-radius: var(--radius-sm); padding: .2rem 1rem; margin: .4rem 0 1.2rem; background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+.site-info[open] { padding-bottom: 1rem; }
+.site-info > summary { cursor: pointer; list-style: none; display: grid; gap: .15rem; padding: .75rem 1.6rem .75rem 0; position: relative; }
+.site-info > summary::-webkit-details-marker { display: none; }
+.site-info > summary::after { content: '+'; position: absolute; right: 0; top: .7rem; font-size: 1.3rem; line-height: 1; color: var(--muted); }
+.site-info[open] > summary::after { content: '−'; }
+.site-info > summary small { color: var(--muted); font-size: .86rem; }
+.site-info > label, .site-info .grid-2 { margin-top: .7rem; }
+.badge-soft { display: inline-block; font-size: .74rem; font-weight: 600; padding: .05rem .5rem; border-radius: 999px; background: color-mix(in srgb, #22c55e 16%, transparent); color: #15803d; vertical-align: middle; }
+[data-theme='dark'] .badge-soft { color: #4ade80; }
+
+/* "Send it on WhatsApp" hand-off (order page, lead box) */
+.wa-handoff { margin: 1.2rem 0; padding: 1rem; border-radius: var(--radius-sm); border: 1px solid color-mix(in srgb, #25d366 40%, var(--border)); background: color-mix(in srgb, #25d366 8%, var(--surface)); display: grid; gap: .7rem; text-align: left; }
+.wa-handoff-head { display: flex; gap: .7rem; align-items: flex-start; }
+.wa-handoff-head p { margin: .15rem 0 0; }
+.wa-ico { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: #25d366; color: #fff; font-size: 1.2rem; }
+.wa-preview summary { cursor: pointer; color: var(--muted); font-size: .88rem; }
+.wa-preview pre { white-space: pre-wrap; word-break: break-word; font: inherit; font-size: .88rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: .7rem .8rem; margin: .5rem 0 0; max-height: 260px; overflow: auto; text-align: left; }
+.lb-done .wa-preview { text-align: left; margin-top: .2rem; }

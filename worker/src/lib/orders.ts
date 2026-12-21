@@ -2,7 +2,7 @@ import type { Env } from '../env';
 import { canTransition, PROJECT_STATUS_BN, type ProjectStatus } from '../../../shared/status';
 import { audit, notifyAdmins } from './audit';
 import { sendPurchaseIfPaid, type PaidOrderForCapi } from './meta-capi';
-import { notifyStatusChange, notifyAdminEmail, notifyCourseReady } from './notify';
+import { alertOrder, notifyStatusChange, notifyCourseReady } from './notify';
 import { grantCourseOrder } from './courses';
 import { getSettings } from './settings';
 import { nowIso, randomToken, taka } from './util';
@@ -42,6 +42,8 @@ export interface OrderRow extends PaidOrderForCapi {
   /** 'website' (a project) or 'course' (opens course access when paid). */
   kind: string;
   student_id: number | null;
+  /** JSON of the optional site details from checkout (domain, address, trade licence, footer contacts). */
+  site_info: string;
 }
 
 export interface OrderItemRow { id: number; order_id: number; package_id: number; package_name: string; base_price: number; addons: string; subtotal: number; offer_id: number | null; offer_discount: number; total: number; course_id: number | null }
@@ -149,7 +151,8 @@ export async function confirmPayment(env: Env, orderId: number, p: PaymentConfir
 
   const work = (async () => {
     await notifyAdmins(env, 'payment', `পেমেন্ট নিশ্চিত: ${fresh.order_number} — ${taka(fresh.total)}${fresh.kind === 'course' ? ' (কোর্স চালু হয়েছে)' : ''}`, `#/orders/${orderId}`);
-    await notifyAdminEmail(env, `নতুন পেমেন্ট: ${fresh.order_number}`, `${fresh.customer_name} (${fresh.customer_phone}) ${taka(fresh.total)} পরিশোধ করেছেন।`);
+    // A free course was already announced as a new order; every real payment gets its own alert.
+    if (p.actor !== 'system:free') await alertOrder(env, 'paid', fresh, `পরিশোধ: ${taka(fresh.paid_amount ?? p.amount)} (${p.gateway})`);
     if (fresh.kind === 'course') await notifyCourseReady(env, fresh, items.map((i) => i.package_name));
     else await notifyStatusChange(env, fresh, 'confirmed');
     await sendPurchaseIfPaid(env, settings.meta_pixel_id, fresh, items.map(contentIdOf));

@@ -60,3 +60,37 @@ describe('admin address on the GitHub Pages domain', () => {
     expect(h).toContain('noindex');
   });
 });
+
+describe('WhatsApp hand-off, order source and site details', async () => {
+  const { waHandoff } = await import('../../worker/src/lib/contact-links');
+  const { sourceOf, readSiteInfo, orderWhatsappText } = await import('../../worker/src/lib/order-info');
+  const { alertEmails } = await import('../../worker/src/lib/notify');
+
+  it('prefers a number (text typed), reads a number out of a wa.me link, copies for a short link', () => {
+    expect(waHandoff(['01711000000'], '', 'হ্যালো')).toEqual({ url: 'https://wa.me/8801711000000?text=%E0%A6%B9%E0%A7%8D%E0%A6%AF%E0%A6%BE%E0%A6%B2%E0%A7%8B', text: 'হ্যালো', copy: false });
+    expect(waHandoff(['', null], 'https://wa.me/8801811111111', 'a')!.url).toBe('https://wa.me/8801811111111?text=a');
+    expect(waHandoff([''], 'https://wa.me/message/ABC123', 'a')).toEqual({ url: 'https://wa.me/message/ABC123', text: 'a', copy: true });
+    expect(waHandoff([''], 'javascript:alert(1)', 'a')).toBeNull();
+  });
+
+  it('labels where an order came from', () => {
+    expect(sourceOf({ fbclid: 'x' }).key).toBe('facebook');
+    expect(sourceOf({ utm_source: 'facebook', utm_medium: 'paid_social', landing_page_id: 3 }).label).toBe('ফেসবুক/ইনস্টাগ্রাম বিজ্ঞাপন → ল্যান্ডিং পেজ #3');
+    expect(sourceOf({ utm_source: 'google', utm_medium: 'cpc' }).label).toBe('গুগল বিজ্ঞাপন');
+    expect(sourceOf({ landing_page_id: 5 })).toMatchObject({ key: 'landing', label: 'ল্যান্ডিং পেজ #5' });
+    expect(sourceOf({ referral_code: 'REFAB' }).key).toBe('referral');
+    expect(sourceOf({}).label).toBe('ওয়েবসাইট (সরাসরি)');
+  });
+
+  it('keeps only known site fields and writes the order message', () => {
+    const info = readSiteInfo({ site_domain: 'http://Shop.COM/x', site_note: ' লাল রং ', site_evil: '<x>', site_phone: 42 });
+    expect(info).toEqual({ domain: 'shop.com', note: 'লাল রং' });
+    const t = orderWhatsappText({ order_number: 'ORD-1', customer_name: 'করিম', customer_phone: '8801711000000', total: 6000 }, ['গ্যাজেট মার্কেট'], info);
+    expect(t).toContain('অর্ডার নম্বর: ORD-1');
+    expect(t).toContain('পছন্দের ডোমেইন: shop.com');
+  });
+
+  it('alert emails are unique, valid and include the deploy-time address', () => {
+    expect(alertEmails('A@x.com, bad, a@x.com', 'owner@y.com')).toEqual(['a@x.com', 'owner@y.com']);
+  });
+});

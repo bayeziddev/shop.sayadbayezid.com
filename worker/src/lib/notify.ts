@@ -1,8 +1,10 @@
 import type { Env } from '../env';
-import { PROJECT_STATUS_BN, type ProjectStatus } from '../../../shared/status';
-import { normalizeBdPhone } from './util';
+import { PAYMENT_METHOD_BN, PROJECT_STATUS_BN, type PaymentMethod, type ProjectStatus } from '../../../shared/status';
+import { normalizeBdPhone, taka } from './util';
 import { portalUrl } from './portal-token';
 import { getSettings } from './settings';
+import { orderAlertText, parseSiteInfo, sourceOf } from './order-info';
+import type { OrderRow } from './orders';
 
 /**
  * Outbound client notifications. Each channel is optional: if its secrets are not
@@ -147,29 +149,59 @@ async function postJson(url: string, body: unknown): Promise<{ ok: boolean; stat
  * - Telegram bot (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID)
  * - any webhook (LEAD_WEBHOOK_URL): Discord / Slack get their native format, anything else gets JSON.
  */
-export async function alertNewLead(env: Env, l: LeadAlert, adminUrl: string): Promise<void> {
+/**
+ * Fan a team alert out to every configured channel at once (each is optional and logged):
+ * - email via Resend to the "lead & order alert emails" setting (+ ADMIN_ALERT_EMAIL)
+ * - Telegram bot (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID)
+ * - any webhook (LEAD_WEBHOOK_URL): Discord / Slack get their native format, anything else gets JSON.
+ * Orders and leads are created only by this Worker's API (the GitHub Pages copy of the site posts here too),
+ * so each order or lead raises exactly one alert, whichever copy of the site the visitor used.
+ */
+async function teamAlert(env: Env, subject: string, text: string, ref: { orderId?: number; leadId?: number }, webhookJson: Record<string, unknown>): Promise<void> {
   const s = await getSettings(env);
-  const text = leadAlertText(l, adminUrl);
-  const subject = `${l.internal ? '[টেস্ট] ' : ''}নতুন লিড: ${l.name} (${l.sourceLabel})`;
   const tasks: Promise<unknown>[] = [];
-
-  const emails = [...new Set([...(s.lead_alert_emails || '').split(','), env.ADMIN_ALERT_EMAIL || ''].map((x) => x.trim().toLowerCase()).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)))].slice(0, 5);
-  for (const to of emails) tasks.push(sendEmail(env, { to: { email: to }, subject, text, leadId: l.id }));
-
+  for (const to of alertEmails(s.lead_alert_emails, env.ADMIN_ALERT_EMAIL)) tasks.push(sendEmail(env, { to: { email: to }, subject, text, ...ref }));
   if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
     tasks.push(
       postJson(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { chat_id: env.TELEGRAM_CHAT_ID, text, disable_web_page_preview: true })
-        .then((r) => log(env, 'telegram', String(env.TELEGRAM_CHAT_ID), subject, r.ok ? 'sent' : 'failed', r.ok ? '' : `http_${r.status}`, undefined, l.id)),
+        .then((r) => log(env, 'telegram', String(env.TELEGRAM_CHAT_ID), subject, r.ok ? 'sent' : 'failed', r.ok ? '' : `http_${r.status}`, ref.orderId, ref.leadId)),
     );
   }
   if (env.LEAD_WEBHOOK_URL && /^https:\/\//.test(env.LEAD_WEBHOOK_URL)) {
     const u = env.LEAD_WEBHOOK_URL;
-    const body = /discord(app)?\.com\/api\/webhooks/.test(u)
-      ? { content: text.slice(0, 1900) }
-      : /hooks\.slack\.com/.test(u)
-        ? { text }
-        : { event: 'lead.created', text, lead: { id: l.id, name: l.name, phone: l.phone, source: l.source, answers: Object.fromEntries(l.answers), message: l.message, campaign: l.campaign, page_url: l.pageUrl, internal: l.internal }, admin_url: adminUrl };
-    tasks.push(postJson(u, body).then((r) => log(env, 'webhook', new URL(u).host, subject, r.ok ? 'sent' : 'failed', r.ok ? '' : `http_${r.status}`, undefined, l.id)));
+    const body = /discord(app)?\.com\/api\/webhooks/.test(u) ? { content: text.slice(0, 1900) } : /hooks\.slack\.com/.test(u) ? { text } : { ...webhookJson, text };
+    tasks.push(postJson(u, body).then((r) => log(env, 'webhook', new URL(u).host, subject, r.ok ? 'sent' : 'failed', r.ok ? '' : `http_${r.status}`, ref.orderId, ref.leadId)));
   }
   await Promise.allSettled(tasks);
+}
+
+/** The addresses that get team alerts: the admin setting (comma separated) plus ADMIN_ALERT_EMAIL, valid and unique, at most 5. */
+export function alertEmails(setting: string | undefined, extra: string | undefined): string[] {
+  return [...new Set([...(setting || '').split(','), extra || ''].map((x) => x.trim().toLowerCase()).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)))].slice(0, 5);
+}
+
+export async function alertNewLead(env: Env, l: LeadAlert, adminUrl: string): Promise<void> {
+  const subject = `${l.internal ? '[টেস্ট] ' : ''}নতুন লিড: ${l.name} (${l.sourceLabel})`;
+  await teamAlert(env, subject, leadAlertText(l, adminUrl), { leadId: l.id }, {
+    event: 'lead.created',
+    lead: { id: l.id, name: l.name, phone: l.phone, source: l.source, answers: Object.fromEntries(l.answers), message: l.message, campaign: l.campaign, page_url: l.pageUrl, internal: l.internal },
+    admin_url: adminUrl,
+  });
+}
+
+export type OrderAlertKind = 'new_order' | 'payment_submitted' | 'paid';
+const ORDER_ALERT_BN: Record<OrderAlertKind, string> = { new_order: '🛒 নতুন অর্ডার', payment_submitted: '💳 পেমেন্টের তথ্য জমা — যাচাই করুন', paid: '✅ পেমেন্ট নিশ্চিত' };
+
+/** New order, payment submitted for checking, or payment confirmed: one alert per event to every team channel. */
+export async function alertOrder(env: Env, kind: OrderAlertKind, order: OrderRow, extraLine = ''): Promise<void> {
+  const items = (await env.DB.prepare('SELECT package_name FROM order_items WHERE order_id = ? ORDER BY id').bind(order.id).all<{ package_name: string }>()).results.map((i) => i.package_name);
+  const info = parseSiteInfo(order.site_info);
+  const adminUrl = `${env.SITE_URL.replace(/\/$/, '')}/admin/#/orders/${order.id}`;
+  const text = orderAlertText({ ...order, payment_method: PAYMENT_METHOD_BN[order.payment_method as PaymentMethod] || order.payment_method }, items, info, ORDER_ALERT_BN[kind], adminUrl) + (extraLine ? `\n${extraLine}` : '');
+  const subject = `${order.is_internal ? '[টেস্ট] ' : ''}${ORDER_ALERT_BN[kind].replace(/^\S+\s/, '')}: ${order.order_number} — ${order.customer_name} (${taka(order.total)})`;
+  await teamAlert(env, subject, text, { orderId: order.id }, {
+    event: `order.${kind}`,
+    order: { id: order.id, number: order.order_number, total: order.total, name: order.customer_name, phone: order.customer_phone, items, source: sourceOf(order).label, site_info: info, internal: !!order.is_internal },
+    admin_url: adminUrl,
+  });
 }

@@ -50,7 +50,16 @@ function handoffForm(log, whatsapp) {
       const r = await api('/api/chat/handoff', { method: 'POST', body: { sessionId, name: f.name.value, phone: f.phone.value, attribution: attribution() } });
       if (r.eventId) window.SBTrack?.fire('Lead', { content_name: 'chat' }, r.eventId);
       log.dataset.leadDone = '1';
-      f.replaceWith(Object.assign(document.createElement('div'), { className: 'bubble bot', textContent: 'ধন্যবাদ! আমাদের টিম শীঘ্রই আপনার হোয়াটসঅ্যাপে যোগাযোগ করবে। এর মধ্যে আর কিছু জানতে চাইলে এখানেই লিখুন।' }));
+      const thanks = Object.assign(document.createElement('div'), { className: 'bubble bot', textContent: 'ধন্যবাদ! আমাদের টিম শীঘ্রই আপনার হোয়াটসঅ্যাপে যোগাযোগ করবে। এর মধ্যে আর কিছু জানতে চাইলে এখানেই লিখুন।' });
+      f.replaceWith(thanks);
+      if (r.whatsappUrl) {
+        // The chat's summary, already written: one tap sends it to us on WhatsApp.
+        const a = Object.assign(document.createElement('a'), { className: 'btn btn-whatsapp btn-sm handoff-wa', href: r.whatsappUrl, target: '_blank', rel: 'noopener', textContent: '💬 আলোচনার সারাংশ হোয়াটসঅ্যাপে পাঠান' });
+        if (r.whatsappCopy) a.dataset.waCopy = r.whatsappText || '';
+        a.dataset.contactClick = 'whatsapp';
+        thanks.after(a);
+        log.scrollTop = log.scrollHeight;
+      }
     } catch (err) { toast(err.message, true); btn.disabled = false; }
   });
 }
