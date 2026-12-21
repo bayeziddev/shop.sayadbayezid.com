@@ -45,6 +45,11 @@ jobs:
 
       - name: Find the Worker URL (backend)
         id: worker
+        env:
+          # The live backend. Publishing only reads its public pages, so it needs no Cloudflare token: a token for
+          # the wrong account (or without Workers read access) failed this step every hour from 13 Dec 2026 on.
+          # Set the repository variable WORKER_URL to override; clear it to look the URL up through the API again.
+          WORKER_URL: ${{ vars.WORKER_URL || 'https://cwb-agency.sayadmdbayezidhosan.workers.dev' }}
         run: node scripts/cf-setup.mjs --url-only
 
       - name: Export public pages from the Worker

@@ -91,9 +91,17 @@ async function resolveAccount(cf, env) {
   return { id: r.result[0].id, name: r.result[0].name };
 }
 
+/** An auth error is not "no subdomain": say which secret to fix instead of asking for a subdomain. */
+const TOKEN_HINT =
+  'The CLOUDFLARE_API_TOKEN secret cannot read this account: make sure CLOUDFLARE_ACCOUNT_ID is the account that holds the ' +
+  'Worker, and create the token there from the "Edit Cloudflare Workers" template with D1 Edit added (docs/DEPLOY.md, step 2).';
+
 async function workersSubdomain(cf, acct, wanted, log) {
   const r = await cf('GET', `/accounts/${acct}/workers/subdomain`);
   if (r.ok && r.result?.subdomain) return r.result.subdomain;
+  if (r.status === 401 || r.status === 403 || hasCode(r, 10000) || hasCode(r, 9109)) {
+    throw new SetupError(`Cloudflare refused to show this account's workers.dev subdomain (${errText(r)}). ${TOKEN_HINT}`);
+  }
   if (!wanted) {
     throw new SetupError(
       'This Cloudflare account has no workers.dev subdomain yet. Either open Cloudflare dashboard → Workers & Pages once ' +
@@ -332,12 +340,14 @@ enabled = true
 
 /** Look up the live workers.dev URL without creating anything. */
 export async function workerUrl(env, { fetchImpl = fetch } = {}) {
+  if (env.WORKER_URL && /^https:\/\/[^/]+$/.test(env.WORKER_URL.trim().replace(/\/$/, ''))) return env.WORKER_URL.trim().replace(/\/$/, '');
   const opts = readOptions(env);
   if (!env.CLOUDFLARE_API_TOKEN) throw new SetupError('CLOUDFLARE_API_TOKEN is not set');
   const cf = client(env.CLOUDFLARE_API_TOKEN, fetchImpl);
   const acct = await resolveAccount(cf, env);
   const r = await cf('GET', `/accounts/${acct.id}/workers/subdomain`);
-  if (!r.ok || !r.result?.subdomain) throw new SetupError('This Cloudflare account has no workers.dev subdomain yet — run the Deploy workflow first.');
+  if (!r.ok) throw new SetupError(`Cloudflare refused to show this account's workers.dev subdomain (${errText(r)}). ${TOKEN_HINT}`);
+  if (!r.result?.subdomain) throw new SetupError('This Cloudflare account has no workers.dev subdomain yet — run the Deploy workflow first.');
   return `https://${opts.name}.${r.result.subdomain}.workers.dev`;
 }
 

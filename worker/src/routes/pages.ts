@@ -4,7 +4,7 @@ import { getSettings } from '../lib/settings';
 import { loadPublicPackages, visibleCoupons, mediaUrl, type CategoryRow } from '../lib/catalog';
 import { layout, type BannerRow, type PageCtx } from '../views/layout';
 import * as V from '../views/pages';
-import { liveOffer } from '../views/components';
+import { liveOffer, currentPrice } from '../views/components';
 import { isOfferLive } from '../../../shared/pricing';
 import { offerFromRow, type OfferRow } from '../lib/catalog';
 import { randomToken, parseJson } from '../lib/util';
@@ -119,6 +119,8 @@ pages.get('/', async (c) => {
   ]);
   const [settings, ds, works, courseCats, courseList] = await Promise.all([getSettings(env), designs(env, { limit: 60 }), portfolio(env, true), loadCourseCategories(env), loadPublicCourses(env)]);
   const prices = cats.results.map((x) => x.min_price).filter((x): x is number => x !== null);
+  // The price a visitor actually pays today (offers applied) — what the hero and the ads promise.
+  const cheapest = allPkgs.filter((p) => p.status === 'active').map((p) => ({ now: currentPrice(p, now), regular: p.basePrice })).sort((a, b) => a.now - b.now)[0];
   // A varied teaser: one screen of each kind first (checkout, sidebar, footer…), then the rest.
   const seen = new Set<string>();
   const teaser = [...ds.filter((x) => (seen.has(x.kind) ? false : (seen.add(x.kind), true))), ...ds].filter((x, i, a) => a.indexOf(x) === i);
@@ -126,7 +128,7 @@ pages.get('/', async (c) => {
     await ctx(c, { title: '', pageType: 'home', bannerTarget: 'home', ogImage: featured[0]?.cover }),
     V.homePage({
       settings, categories: cats.results, featured, packages: allPkgs, coupons, reviews, faqs: faqs.results, stats: stats || { clients: 0, completed: 0, reviewCount: 0, reviewAvg: 0 },
-      designs: teaser, portfolio: works, whyUs: whyUs(settings), problems: titledLines(settings.home_problems || ''), minPrice: prices.length ? Math.min(...prices) : null, now,
+      designs: teaser, portfolio: works, whyUs: whyUs(settings), problems: titledLines(settings.home_problems || ''), minPrice: prices.length ? Math.min(...prices) : null, fromPrice: cheapest?.now ?? null, fromRegular: cheapest?.regular ?? null, now,
       courseCategories: courseCats, courses: courseList, students: stats?.students || 0, studentUrl: `${env.SITE_URL.replace(/\/$/, '')}/student`,
     }),
   );
@@ -175,7 +177,7 @@ pages.get('/package/:slug', async (c) => {
       ogImage: p.cover,
       pageEvent: {
         name: 'ViewContent', eventId,
-        customData: { content_ids: [String(p.id)], content_type: 'product', content_name: p.name, content_category: p.categoryName, value: p.basePrice, currency: 'BDT' },
+        customData: { content_ids: [String(p.id)], content_type: 'product', content_name: p.name, content_category: p.categoryName, value: currentPrice(p, now), currency: 'BDT' },
       },
     }),
     V.packagePage(p, {
