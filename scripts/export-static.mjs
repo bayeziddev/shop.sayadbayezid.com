@@ -10,8 +10,13 @@
  * In the copied pages, the browser JS sends every /api/* call to the Worker (meta sb-api-base) and
  * images are loaded from the Worker; the Worker allows that origin via CORS (PUBLIC_SITE_URL).
  *
+ * When the Worker has its own custom domain (CUSTOM_DOMAIN), that domain is the one real site and this
+ * script publishes a forwarding site instead: every old address on the Pages domain (ad links, shared
+ * links, search results) lands on the same path of the custom domain, query string and #hash included.
+ *
  * Env: WORKER_URL (required)  e.g. https://cwb-agency.<subdomain>.workers.dev
  *      PAGES_DOMAIN (required) e.g. shop.sayadbayezid.com
+ *      CUSTOM_DOMAIN (optional) e.g. shop.connectwithbayezid.it.com — first entry wins; turns on forwarding
  *      OUT_DIR (optional, default "site")
  */
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -38,6 +43,29 @@ export function adminRedirectHtml(workerUrl) {
   const target = `${workerUrl.replace(/\/$/, '')}/admin/`;
   const t = target.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>অ্যাডমিন প্যানেল</title><meta http-equiv="refresh" content="0; url=${t}"><link rel="canonical" href="${t}"><script>location.replace(${JSON.stringify(target)} + location.hash);</script><style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0b0a1f;color:#f6f5ff}a{color:#a78bfa}</style></head><body><p>অ্যাডমিন প্যানেলে নিয়ে যাওয়া হচ্ছে… <a href="${t}">এখানে চাপুন</a></p></body></html>\n`;
+}
+
+/**
+ * The forwarding page for a Pages domain that moved: served as index.html and 404.html, so every path reaches it.
+ * The script keeps path, query (utm_*, fbclid) and hash; the meta refresh is the no-JS fallback (home page).
+ */
+export function forwardHtml(target) {
+  const base = `https://${target.replace(/^https?:\/\//, '').replace(/\/.*$/, '')}`;
+  const t = base.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, follow"><title>নতুন ঠিকানায় নিয়ে যাওয়া হচ্ছে…</title><script>location.replace(${JSON.stringify(base)} + location.pathname + location.search + location.hash);</script><meta http-equiv="refresh" content="2; url=${t}/"><link rel="canonical" href="${t}/"><style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0b0a1f;color:#f6f5ff}a{color:#a78bfa}</style></head><body><p>নতুন ঠিকানায় নিয়ে যাওয়া হচ্ছে… <a href="${t}/">এখানে চাপুন</a></p></body></html>\n`;
+}
+
+export async function exportForward({ pagesDomain, target, outDir = 'site', log = console.log }) {
+  if (!pagesDomain) throw new Error('PAGES_DOMAIN is not set');
+  await rm(outDir, { recursive: true, force: true });
+  await mkdir(outDir, { recursive: true });
+  const html = forwardHtml(target);
+  await writeFile(join(outDir, 'index.html'), html);
+  await writeFile(join(outDir, '404.html'), html);
+  await writeFile(join(outDir, 'robots.txt'), 'User-agent: *\nAllow: /\n');
+  await writeFile(join(outDir, 'CNAME'), `${pagesDomain}\n`);
+  await writeFile(join(outDir, '.nojekyll'), '');
+  log(`https://${pagesDomain} now forwards every link to https://${target}`);
 }
 
 /** "/" → index.html, "/package/x" → package/x.html (GitHub Pages serves it at /package/x). */
@@ -110,7 +138,10 @@ export async function exportSite({ workerUrl, pagesDomain, outDir = 'site', fetc
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  exportSite({ workerUrl: process.env.WORKER_URL, pagesDomain: (process.env.PAGES_DOMAIN || '').trim(), outDir: process.env.OUT_DIR || 'site' }).catch((e) => {
+  const pagesDomain = (process.env.PAGES_DOMAIN || '').trim();
+  const moved = (process.env.CUSTOM_DOMAIN || '').split(',').map((d) => d.trim().toLowerCase()).find((d) => d && d !== pagesDomain.toLowerCase());
+  const outDir = process.env.OUT_DIR || 'site';
+  (moved ? exportForward({ pagesDomain, target: moved, outDir }) : exportSite({ workerUrl: process.env.WORKER_URL, pagesDomain, outDir })).catch((e) => {
     console.log(`::error title=Static export::${e.message}`);
     process.exit(1);
   });

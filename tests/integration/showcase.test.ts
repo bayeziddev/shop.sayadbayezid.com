@@ -147,6 +147,13 @@ describe('tracking accuracy', () => {
     expect((await call('/api/track', json({ event: 'Purchase', eventId: 'pu_abcdef123456', url: 'https://shop.example.com/' }))).status).toBe(422);
   });
 
+  it('mirrors page views of whatever domain the Worker was reached on (a custom domain before SITE_URL catches up)', async () => {
+    const r = await SELF.fetch('https://shop.connectwithbayezid.it.com/api/track', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: 'PageView', eventId: 'pv_customdomain01', url: 'https://shop.connectwithbayezid.it.com/lp/website-offer?utm_source=facebook' }) });
+    expect(((await r.json()) as { data: unknown }).data).toEqual({ accepted: true });
+    const other = await SELF.fetch('https://shop.connectwithbayezid.it.com/api/track', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: 'PageView', eventId: 'pv_customdomain02', url: 'https://other.example/x' }) });
+    expect(((await other.json()) as { data: unknown }).data).toEqual({ sent: false });
+  });
+
   it('mirrors the demo hub on the same pixel: its shape, its order click, never its Purchase', async () => {
     const hub = (event_name: string, url = 'https://demu.sayadbayezid.com/d/lks-attire-shop/') => call('/api/track', json({
       event_name, event_id: '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed', event_source_url: url,

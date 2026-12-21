@@ -176,6 +176,14 @@ describe('cf-setup', () => {
     expect(calls.some((c) => c.includes('/zones'))).toBe(false);
   });
 
+  it('PAGES_DOMAIN + a different CUSTOM_DOMAIN: the custom domain is the site, Pages only forwards', async () => {
+    const { impl } = fakeCf({ zones: [{ name: 'connectwithbayezid.it.com', status: 'active' }] });
+    const r = await run({ ...env, PAGES_DOMAIN: 'shop.sayadbayezid.com', CUSTOM_DOMAIN: 'shop.connectwithbayezid.it.com' }, { fetchImpl: impl, ...quiet });
+    expect(r.config).toContain('SITE_URL = "https://shop.connectwithbayezid.it.com"');
+    expect(r.config).toContain('{ pattern = "shop.connectwithbayezid.it.com", custom_domain = true }');
+    expect(r.config).not.toContain('PUBLIC_SITE_URL');
+  });
+
   it('adds no cron trigger unless ENABLE_CRON=true (free plan: 5 per account)', async () => {
     const a = fakeCf({});
     expect((await run(env, { fetchImpl: a.impl, ...quiet })).config).not.toContain('[triggers]');

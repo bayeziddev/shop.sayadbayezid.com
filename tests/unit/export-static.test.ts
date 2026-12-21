@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileFor, keepAsset, pathsFromSitemap, rewriteHtml } from '../../scripts/export-static.mjs';
+import { exportForward, fileFor, forwardHtml, keepAsset, pathsFromSitemap, rewriteHtml } from '../../scripts/export-static.mjs';
 
 describe('static export for GitHub Pages', () => {
   it('maps paths to files GitHub Pages serves without redirects', () => {
@@ -49,5 +49,24 @@ describe('service worker', () => {
     expect(sw).not.toContain("'sb-v1'"); // a new cache name deletes the copy the first version kept forever
     expect(sw).toMatch(/\(css\|js\)[\s\S]{0,200}fetch\(e\.request, \{ cache: 'no-cache' \}\)/);
     expect(sw).not.toContain("'/assets/css/site.css'"); // no longer pre-cached
+  });
+});
+
+describe('forwarding site (the Worker has its own custom domain)', () => {
+  it('sends every old link to the same path on the new domain, query and hash included', () => {
+    const html = forwardHtml('https://shop.connectwithbayezid.it.com/whatever');
+    expect(html).toContain('location.replace("https://shop.connectwithbayezid.it.com" + location.pathname + location.search + location.hash)');
+    expect(html).toContain('<link rel="canonical" href="https://shop.connectwithbayezid.it.com/">');
+    expect(html).toContain('noindex');
+  });
+
+  it('writes index.html and 404.html (GitHub Pages serves 404.html for every other path) and keeps the CNAME', async () => {
+    const { mkdtemp, readFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = join(await mkdtemp(join(tmpdir(), 'fwd-')), 'site');
+    await exportForward({ pagesDomain: 'shop.sayadbayezid.com', target: 'shop.connectwithbayezid.it.com', outDir: dir, log: () => {} });
+    expect(await readFile(join(dir, '404.html'), 'utf8')).toBe(await readFile(join(dir, 'index.html'), 'utf8'));
+    expect(await readFile(join(dir, 'CNAME'), 'utf8')).toBe('shop.sayadbayezid.com\n');
   });
 });

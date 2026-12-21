@@ -138,7 +138,9 @@ publicApi.post('/api/track', async (c) => {
   const event = b.event ?? b.event_name;
   const url = clampStr(b.url ?? b.event_source_url, 1000);
   // Our own pages (the Worker itself or the public storefront, e.g. GitHub Pages), or the demo hub.
-  const own = [c.env.SITE_URL, publicOrigin(c.env)].map((o) => o.replace(/\/$/, ''));
+  // The origin this request reached counts too: a page served by this Worker on any of its domains (workers.dev or a
+  // custom domain added in the Cloudflare dashboard before SITE_URL caught up) is our own page.
+  const own = [c.env.SITE_URL, publicOrigin(c.env), new URL(c.req.url).origin].map((o) => o.replace(/\/$/, ''));
   const partner = !own.some((o) => startsWithOrigin(url, o)) && partnerOrigins(c.env).some((o) => startsWithOrigin(url, o));
   // Only browsing events can be mirrored this way. Lead / InitiateCheckout / Purchase on this site are fired by the
   // server itself at the moment they are confirmed, so they can never be triggered from the browser here.

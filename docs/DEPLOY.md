@@ -148,6 +148,14 @@ If you'd rather run everything, admin and portal included, on `shop.sayadbayezid
 1. Move only the nameservers of `sayadbayezid.com` from Hostinger to Cloudflare. It's free, Hostinger stays your registrar, and Cloudflare imports all records. Check the MX and TXT records for Hostinger email, and turn off DNSSEC first.
 2. Then set `CUSTOM_DOMAIN = shop.sayadbayezid.com` instead of `PAGES_DOMAIN`.
 
+### Moving to a domain that is already in Cloudflare
+If another domain of yours is already in this Cloudflare account (for example `shop.connectwithbayezid.it.com`), make it the one real site:
+1. Set **`CUSTOM_DOMAIN`** = `shop.connectwithbayezid.it.com` and keep `PAGES_DOMAIN` as it is.
+2. Run **Deploy to Cloudflare Workers**. The Worker now uses the custom domain for canonical links, emails and tracking, and GitHub Pages switches to forwarding: every old `shop.sayadbayezid.com/...` link (old ads, shared posts, search results) opens the same page on the new domain, with `utm_*` and `fbclid` kept.
+3. Add the new domain in Meta Events Manager (and SSLCommerz, if used).
+
+To retire the old domain completely later, delete `PAGES_DOMAIN`, then unpublish the site under **Settings → Pages**.
+
 A CNAME from Hostinger straight to `workers.dev` does **not** work, and subdomain-only Cloudflare setups need a paid Business plan. That's why GitHub Pages is the simplest way while the DNS stays at Hostinger.
 
 ---

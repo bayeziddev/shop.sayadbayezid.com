@@ -18,7 +18,9 @@
  *                                        "connectwithbayezid.it.com,www.connectwithbayezid.it.com" (first = main URL)
  *   CUSTOM_DOMAIN_TAKEOVER   (optional)  "true" = detach the hostname from another Worker that currently owns it
  *   PAGES_DOMAIN             (optional)  storefront copy on GitHub Pages, e.g. "shop.sayadbayezid.com"
- *                                        (sets PUBLIC_SITE_URL for canonical URLs + CORS; see scripts/export-static.mjs)
+ *                                        (sets PUBLIC_SITE_URL for canonical URLs + CORS; see scripts/export-static.mjs).
+ *                                        With CUSTOM_DOMAIN also set, the custom domain is the one real site and
+ *                                        GitHub Pages only forwards every old link to it (no PUBLIC_SITE_URL).
  *   WORKERS_DEV_SUBDOMAIN    (optional)  used only if the account has no workers.dev subdomain yet
  *   PAYMENT_MODE             (optional)  "sandbox" (default) | "live"
  *   ENABLE_BROWSER_RENDERING (optional)  "true" to add the Browser Rendering binding (real PDF invoices)
@@ -308,7 +310,7 @@ not_found_handling = "none"
 
 [vars]
 SITE_URL = ${toml(ids.siteUrl)}
-${opts.pagesDomain ? `PUBLIC_SITE_URL = ${toml(`https://${opts.pagesDomain}`)}\n` : ''}APP_ENV = ${toml(opts.appEnv)}
+${opts.pagesDomain && !opts.domains.length ? `PUBLIC_SITE_URL = ${toml(`https://${opts.pagesDomain}`)}\n` : ''}APP_ENV = ${toml(opts.appEnv)}
 PAYMENT_MODE = ${toml(opts.paymentMode)}
 META_PIXEL_ID = ${toml(opts.pixel)}
 META_GRAPH_VERSION = "v21.0"
@@ -384,7 +386,7 @@ export async function run(env, { fetchImpl = fetch, dry = false, log = console.l
     `Worker:            ${opts.name}`,
     `workers.dev URL:   ${workersDevUrl}`,
     `Custom domain(s):  ${opts.domains.length ? opts.domains.map((d) => `https://${d}`).join(', ') : '(not set yet)'}`,
-    `GitHub Pages:      ${opts.pagesDomain ? `https://${opts.pagesDomain} (storefront copy; backend = this Worker)` : '(not used)'}`,
+    `GitHub Pages:      ${!opts.pagesDomain ? '(not used)' : opts.domains.length ? `https://${opts.pagesDomain} (forwards every link to https://${opts.domains[0]})` : `https://${opts.pagesDomain} (storefront copy; backend = this Worker)`}`,
     `SITE_URL:          ${siteUrl}`,
     `D1:                ${d1.name} ${d1.created ? '(created)' : d1.reused ? '(reused empty database)' : '(existing)'}`,
     `KV:                ${opts.name}-kv ${kv.created ? '(created)' : '(existing)'}`,
